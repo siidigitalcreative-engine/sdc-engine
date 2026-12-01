@@ -128,13 +128,19 @@ export default function PublicLockerPage() {
     <main style={{ ...shell, alignItems: "flex-start", paddingTop: 28 }}>
       <div style={{ width: "100%", maxWidth: 1180 }}>
         <header style={{ marginBottom: 14, display: "flex", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
-          <div style={{ minWidth: 0, flex: 1 }}>
+          {/* A floor on the width, so when the buttons no longer fit beside the
+              title they drop to their own line instead of squeezing the title
+              into one word per line. */}
+          <div style={{ minWidth: 240, flex: "1 1 240px" }}>
           {locker.brand ? (
             <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: ".07em", textTransform: "uppercase", color: "var(--muted)" }}>
               {locker.brand}
             </div>
           ) : null}
-          <h1 style={{ fontSize: 22, fontWeight: 700, margin: "3px 0 0" }}>{locker.name}</h1>
+          <h1 style={{
+            fontSize: 22, fontWeight: 700, margin: "3px 0 0",
+            overflowWrap: "anywhere", lineHeight: 1.25,
+          }}>{locker.name}</h1>
           <p style={{ fontSize: 12.5, color: "var(--muted)", margin: "4px 0 0" }}>
             {media.length} file{media.length === 1 ? "" : "s"}
           </p>
@@ -156,7 +162,7 @@ export default function PublicLockerPage() {
           </div>
 
           {media.length > 0 && (
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", flex: "0 0 auto" }}>
               {selecting ? (
                 <>
                   <button type="button" onClick={() => setPicks(allChosen ? [] : media.map((i) => i.id))} style={pill}>
