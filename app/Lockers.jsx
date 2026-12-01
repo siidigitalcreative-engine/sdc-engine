@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { upload as uploadToBlob } from "@vercel/blob/client";
 import {
   Plus, Trash2, X, Globe2, Copy, ExternalLink, Image as ImageIcon, Film, StickyNote, Lock,
-  Maximize2, Download, Check, CheckSquare, Send, ChevronDown, FileText, Link as LinkIcon,
+  Maximize2, Download, Check, CheckSquare, Send, ChevronDown, FileText, Link as LinkIcon, Eye, EyeOff,
 } from "lucide-react";
 import { useAuth } from "./auth";
 import { CHANNELS } from "./lib/locker-channels";
@@ -256,7 +256,7 @@ export default function Lockers({ deptView }) {
     probe.src = src;
   });
 
-  const openLinkDialog = () => { setPicker(false); setLinkDraft({ url: "", name: "" }); };
+  const openLinkDialog = () => { setPicker(false); setLinkDraft({ url: "", name: "", showPreview: true }); };
 
   const addLink = () => {
     if (!locker || !linkDraft) return;
@@ -264,7 +264,7 @@ export default function Lockers({ deptView }) {
     if (!described) { setError("Paste a link first."); return; }
 
     const at = freeSpot(itemsRef.current);
-    const preview = described.preview;
+    const preview = linkDraft.showPreview === false ? "" : described.preview;
 
     saveItems([...itemsRef.current, {
       id: `ln-${Date.now().toString(36)}`,
@@ -642,6 +642,7 @@ export default function Lockers({ deptView }) {
                     onRemove={() => removeItem(item.id)}
                     onText={(text) => patchItem(item.id, { text })}
                     onRename={(name) => patchItem(item.id, { name })}
+                    onLinkPreview={(on) => patchItem(item.id, { preview: on ? (describeLink(item.url)?.preview || "") : "" })}
                     onPreview={() => setPreview(item)}
                     onRatio={(ratio) => patchItem(item.id, { ratio })} />
                 ))}
@@ -706,13 +707,17 @@ export default function Lockers({ deptView }) {
               className="w-full rounded-xl px-3 py-2 text-sm outline-none mb-3"
               style={{ background: "var(--col)", border: "1px solid var(--border)", color: "var(--text)" }} />
 
-            {linkDraft.url.trim() && (
+            {linkDraft.url.trim() && (describeLink(linkDraft.url)?.preview ? (
+              <label className="flex items-center gap-2 text-xs mb-3 cursor-pointer" style={{ color: "var(--text-2)" }}>
+                <input type="checkbox" checked={linkDraft.showPreview !== false}
+                  onChange={(e) => setLinkDraft((d) => ({ ...d, showPreview: e.target.checked }))} />
+                Show the file&rsquo;s image preview on the card
+              </label>
+            ) : (
               <p className="text-[11px] mb-3" style={{ color: "var(--faint)" }}>
-                {describeLink(linkDraft.url)?.preview
-                  ? "A preview will be shown on the card."
-                  : "No preview for this address, so the card will show the link itself."}
+                No preview for this address, so the card will show the link itself.
               </p>
-            )}
+            ))}
 
             <div className="flex gap-2">
               <button onClick={() => setLinkDraft(null)}
@@ -765,7 +770,7 @@ export default function Lockers({ deptView }) {
 
 const NAME_ROW = 28;
 
-function LockerCard({ item, selected, selecting = false, picked = false, onToggle, onGrab, onResize, onRemove, onText, onRename, onPreview, onRatio }) {
+function LockerCard({ item, selected, selecting = false, picked = false, onToggle, onGrab, onResize, onRemove, onText, onRename, onLinkPreview, onPreview, onRatio }) {
   const tint = TINT[item.kind] || TINT.image;
   const [previewFailed, setPreviewFailed] = useState(false);   // a thumbnail that will not load falls back to the address
   const isNote = item.kind === "note";
@@ -806,39 +811,60 @@ function LockerCard({ item, selected, selecting = false, picked = false, onToggl
         /* A Drive file shows its thumbnail; anything else, and a thumbnail
            that will not load, shows the address instead. */
         <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-          {item.preview && !previewFailed ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={item.preview} alt={item.name || "Link"} onError={() => setPreviewFailed(true)}
-              onDoubleClick={() => window.open(item.url, "_blank", "noreferrer")}
-              style={{ width: "100%", height: item.h - 46, objectFit: "cover", display: "block" }} />
-          ) : (
-            <div style={{
-              display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
-              height: item.h - 46, background: "var(--col)", color: "var(--muted)", fontSize: 12,
-              padding: "0 12px", textAlign: "center", overflow: "hidden",
-            }}>
-              <LinkIcon size={14} style={{ flex: "none" }} />
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.url}</span>
-            </div>
-          )}
-
-          <div style={{ padding: "5px 9px 0", borderTop: "1px solid var(--border)" }}>
-            <span style={{
-              display: "inline-block", borderRadius: 999, padding: "1px 7px", fontSize: 9,
-              fontWeight: 800, letterSpacing: ".04em", background: "var(--dim)", color: "var(--text-2)",
-            }}>{linkLabel(describeLink(item.url))}</span>
+          <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+            {item.preview && !previewFailed ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={item.preview} alt={item.name || "Link"} onError={() => setPreviewFailed(true)}
+                onDoubleClick={() => window.open(item.url, "_blank", "noreferrer")}
+                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+            ) : (
+              <div style={{
+                display: "flex", alignItems: "center", justifyContent: "center", gap: 7, height: "100%",
+                background: "var(--col)", color: "var(--muted)", fontSize: 12,
+                padding: "0 12px", textAlign: "center", overflow: "hidden",
+              }}>
+                <LinkIcon size={14} style={{ flex: "none" }} />
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.url}</span>
+              </div>
+            )}
           </div>
 
-          <input defaultValue={item.name} key={item.name}
-            onPointerDown={(e) => e.stopPropagation()}
-            onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== item.name) onRename(v); }}
-            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-            title="Rename"
-            style={{
-              width: "100%", padding: "2px 9px 7px", fontSize: 11.5, color: "var(--text-2)",
-              border: "none", background: "transparent", outline: "none", fontFamily: "inherit",
-              whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-            }} />
+          <div style={{
+            flex: "none", display: "flex", flexDirection: "column", gap: 6,
+            padding: "9px 12px 11px", borderTop: "1px solid var(--border)",
+          }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 20 }}>
+              <span style={{
+                display: "inline-block", borderRadius: 999, padding: "2px 8px", fontSize: 9.5,
+                fontWeight: 800, letterSpacing: ".04em", background: "var(--dim)", color: "var(--text-2)",
+              }}>{linkLabel(describeLink(item.url))}</span>
+
+              {describeLink(item.url)?.preview && (
+                <button type="button" title={item.preview ? "Hide the image preview" : "Show the image preview"}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => { e.stopPropagation(); setPreviewFailed(false); onLinkPreview(!item.preview); }}
+                  style={{
+                    marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer",
+                    borderRadius: 999, padding: "2px 8px", fontSize: 10, fontWeight: 600, fontFamily: "inherit",
+                    border: "1px solid var(--border)", background: "transparent",
+                    color: item.preview ? "var(--text-2)" : "var(--muted)",
+                  }}>
+                  {item.preview ? <Eye size={11} /> : <EyeOff size={11} />} Preview
+                </button>
+              )}
+            </div>
+
+            <input defaultValue={item.name} key={item.name}
+              onPointerDown={(e) => e.stopPropagation()}
+              onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== item.name) onRename(v); }}
+              onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+              title="Rename"
+              style={{
+                width: "100%", padding: 0, fontSize: 12.5, lineHeight: "18px", color: "var(--text)", fontWeight: 600,
+                border: "none", background: "transparent", outline: "none", fontFamily: "inherit",
+                whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+              }} />
+          </div>
         </div>
       ) : isFile ? (
         /* No preview to give, so the card states what it is: the kind of file,
