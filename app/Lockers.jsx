@@ -373,6 +373,8 @@ export default function Lockers({ deptView }) {
         ratio: i.ratio, x: i.x, y: i.y, w: i.w, h: i.h,
         // the renderer cannot read a file name, so hand it the result
         ...(i.kind === "file" ? { fileKind: fileKind(i.name), fileSize: fileSize(i.size) } : {}),
+        // a link card's picture, which the renderer fetches like any other
+        ...(i.kind === "link" ? { preview: i.preview || "" } : {}),
       })),
     },
     stamp: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
