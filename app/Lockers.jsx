@@ -40,6 +40,8 @@ export default function Lockers({ deptView }) {
   const [selecting, setSelecting] = useState(false);   // pick several files to download together
   const [picks, setPicks] = useState([]);
   const [dlMenu, setDlMenu] = useState(false);
+  // true while a card is actually held, which is when the board stops scrolling
+  const [holding, setHolding] = useState(false);
   const [dl, setDl] = useState(null);                  // { done, total } while a download is being prepared
 
   const dragRef = useRef(null);
@@ -293,21 +295,62 @@ export default function Lockers({ deptView }) {
 
   /* ---- dragging and resizing: pointer events, so touch behaves the same ---- */
 
-  const begin = (event, item, mode) => {
-    event.preventDefault();
-    event.stopPropagation();
+  /* A finger on a card is usually someone scrolling the board, so a touch
+     only picks a card up after a short hold. A mouse still drags at once,
+     and the resize grip does too, since nobody scrolls by its corner. */
+  const HOLD_MS = 320;
+  const SLOP = 10;
+  const holdRef = useRef(null);
+
+  const cancelHold = () => {
+    if (holdRef.current?.timer) clearTimeout(holdRef.current.timer);
+    holdRef.current = null;
+  };
+
+  const startDrag = (point, item, mode) => {
     setSelected(item.id);
+    setHolding(true);
     dragRef.current = {
       id: item.id, mode,
-      startX: event.clientX, startY: event.clientY,
+      startX: point.clientX, startY: point.clientY,
       ox: item.x, oy: item.y, ow: item.w, oh: item.h,
       ratio: item.kind === "note" ? 0 : Number(item.ratio) || 0,
       live: null,
     };
   };
 
+  const begin = (event, item, mode) => {
+    event.stopPropagation();
+
+    // the corner, and anything with a mouse or pen, drags straight away
+    if (mode === "size" || event.pointerType !== "touch") {
+      event.preventDefault();
+      startDrag(event, item, mode);
+      return;
+    }
+
+    const point = { clientX: event.clientX, clientY: event.clientY };
+    holdRef.current = {
+      item, mode, startX: point.clientX, startY: point.clientY,
+      timer: setTimeout(() => {
+        holdRef.current = null;
+        startDrag(point, item, mode);
+        // a short buzz, where the device offers one, to say it is held
+        if (navigator.vibrate) navigator.vibrate(12);
+      }, HOLD_MS),
+    };
+  };
+
   useEffect(() => {
     const move = (event) => {
+      // moving before the hold completes means it was a scroll, not a pick-up
+      const hold = holdRef.current;
+      if (hold) {
+        const far = Math.abs(event.clientX - hold.startX) > SLOP
+          || Math.abs(event.clientY - hold.startY) > SLOP;
+        if (far) cancelHold();
+      }
+
       const drag = dragRef.current;
       if (!drag || !locker) return;
       const dx = event.clientX - drag.startX;
@@ -332,6 +375,8 @@ export default function Lockers({ deptView }) {
     };
 
     const end = () => {
+      cancelHold();
+      setHolding(false);
       const drag = dragRef.current;
       dragRef.current = null;
       if (drag?.live && locker) {
@@ -627,6 +672,10 @@ export default function Lockers({ deptView }) {
                 border: "1px solid var(--border)", background: "var(--card)", height: "66vh",
                 backgroundImage: "radial-gradient(circle, var(--border) 1px, transparent 1px)",
                 backgroundSize: "22px 22px", backgroundPosition: "-1px -1px",
+                /* The board scrolls with a finger as normal. Only once a card
+                   is actually held does scrolling stop, so the card follows
+                   the finger instead of the view moving under it. */
+                touchAction: holding ? "none" : "pan-x pan-y",
               }}
               onPointerDown={() => setSelected("")}>
               <div style={{ position: "relative", width: canvas.width, height: canvas.height }}>
@@ -791,6 +840,7 @@ function LockerCard({ item, selected, selecting = false, picked = false, onToggl
       style={{
         position: "absolute", left: item.x, top: item.y, width: item.w, height,
         borderRadius: 12, overflow: "hidden", cursor: "grab",
+        touchAction: "pan-x pan-y",
         background: isNote ? "#FBE9C6" : "var(--card)",
         border: `1px solid ${selected || picked ? "#F0784B" : isNote ? "#E8D3A6" : "var(--border)"}`,
         boxShadow: picked ? "0 0 0 2px #F0784B" : selected ? "0 6px 20px rgba(0,0,0,.3)" : "0 1px 3px rgba(0,0,0,.18)",
@@ -970,8 +1020,9 @@ function LockerCard({ item, selected, selecting = false, picked = false, onToggl
 
       <span onPointerDown={onResize} title="Resize"
         style={{
-          position: "absolute", right: 0, bottom: 0, height: 14, width: 14, cursor: "nwse-resize",
+          position: "absolute", right: 0, bottom: 0, height: 18, width: 18, cursor: "nwse-resize",
           background: "linear-gradient(135deg, transparent 50%, var(--border) 50%)",
+          touchAction: "none",
         }} />
     </div>
   );
