@@ -20,7 +20,10 @@ export async function POST(request) {
         return {
           access: "public",
           addRandomSuffix: true,
-          maximumSizeInBytes: 50 * 1024 * 1024, // 50 MB ceiling
+          /* The browser uploads straight to Blob storage, so nothing passes
+             through this server and a large file costs it nothing. The ceiling
+             is ours, set high enough for print artwork and layered files. */
+          maximumSizeInBytes: 500 * 1024 * 1024, // 500 MB
         };
       },
       onUploadCompleted: async () => { /* client stores the URL on the task */ },
