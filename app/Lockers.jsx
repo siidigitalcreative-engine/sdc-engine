@@ -16,6 +16,9 @@ const ACCENT = "linear-gradient(135deg,#FFAA62 0%,#E53E30 100%)";
 const ON_ACCENT = "var(--on-accent)";
 const TINT = { image: { fg: "#3E8ED0", bg: "#E3EEF9" }, video: { fg: "#7C5CD8", bg: "#EBE4FA" } };
 
+// Matches the ceiling set in /api/upload-token.
+const MAX_UPLOAD = 500 * 1024 * 1024;
+
 const GRID = 11;                          // cards settle on a light grid
 const snap = (n) => Math.round(n / GRID) * GRID;
 
@@ -175,8 +178,8 @@ export default function Lockers({ deptView }) {
         const file = files[index];
         setProgress({ done: index, total: files.length, name: file.name });
 
-        if (file.size > 50 * 1024 * 1024) {
-          failed.push(`${file.name} (${(file.size / 1024 / 1024).toFixed(0)} MB, over the 50 MB limit)`);
+        if (file.size > MAX_UPLOAD) {
+          failed.push(`${file.name} (${(file.size / 1024 / 1024).toFixed(0)} MB, over the ${MAX_UPLOAD / 1024 / 1024} MB limit)`);
           continue;
         }
 
@@ -666,8 +669,8 @@ export default function Lockers({ deptView }) {
 
             {[
               { kind: "image", Icon: ImageIcon, title: "Images", note: "JPG, PNG or WebP. Pick as many as you like." },
-              { kind: "video", Icon: Film, title: "Videos", note: "MP4 or MOV, up to 50 MB each." },
-              { kind: "file", Icon: FileText, title: "Any file", note: "PSD, AI, PDF, Word, Excel, ZIP. Up to 50 MB each." },
+              { kind: "video", Icon: Film, title: "Videos", note: "MP4 or MOV, up to 500 MB each." },
+              { kind: "file", Icon: FileText, title: "Any file", note: "PSD, AI, PDF, Word, Excel, ZIP. Up to 500 MB each." },
             ].map(({ kind, Icon, title, note: hint }) => (
               <button key={kind} onClick={() => chooseFile(kind)}
                 className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 mb-2 text-left"
