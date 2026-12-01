@@ -4,10 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { upload as uploadToBlob } from "@vercel/blob/client";
 import {
   Plus, Trash2, X, Globe2, Copy, ExternalLink, Image as ImageIcon, Film, StickyNote, Lock,
-  Maximize2, Download, Check, CheckSquare, Send, ChevronDown,
+  Maximize2, Download, Check, CheckSquare, Send, ChevronDown, FileText,
 } from "lucide-react";
 import { useAuth } from "./auth";
 import { CHANNELS } from "./lib/locker-channels";
+import { fileKind, fileSize } from "./lib/locker-files";
 import { useLarkSend } from "./LarkSend";
 import { downloadLockerFiles } from "./lib/locker-download";
 
@@ -180,7 +181,11 @@ export default function Lockers({ deptView }) {
         }
 
         try {
-          const kind = file.type.startsWith("video") ? "video" : "image";
+          /* What the file actually is decides the card, not which button was
+             pressed: a JPEG picked through "Any file" still shows as a picture. */
+          const kind = file.type.startsWith("video") ? "video"
+            : file.type.startsWith("image") ? "image"
+              : "file";
           const safe = file.name.replace(/[^a-zA-Z0-9._-]+/g, "-").slice(-60);
           const uploaded = await uploadToBlob(
             `sdc/lockers/${locker.id}-${Date.now().toString(36)}-${index}-${safe}`, file, {
@@ -191,7 +196,7 @@ export default function Lockers({ deptView }) {
             });
 
           const origin = typeof window !== "undefined" ? window.location.origin : "";
-          const ratio = await ratioOf(file, kind);
+          const ratio = kind === "file" ? 0 : await ratioOf(file, kind);
           const width = 230;
 
           // new cards flow left to right, wrapping every five, under what exists
@@ -203,10 +208,12 @@ export default function Lockers({ deptView }) {
             url: `${origin}/api/attachments/${uploaded.pathname}`,
             name: file.name,
             ratio,
+            size: file.size,
             x: base.x + (slot % 5) * (width + 22),
             y: base.y + Math.floor(slot / 5) * 300,
             w: width,
-            h: Math.round(Math.min(520, Math.max(90, width / (ratio || 1)))) + 28,
+            // a file card is a fixed block: there is nothing to keep in proportion
+            h: kind === "file" ? 118 : Math.round(Math.min(520, Math.max(90, width / (ratio || 1)))) + 28,
           });
         } catch (e) {
           failed.push(`${file.name} (${e.message || "did not upload"})`);
@@ -336,6 +343,8 @@ export default function Lockers({ deptView }) {
       items: (locker?.items || []).map((i) => ({
         id: i.id, kind: i.kind, url: i.url, name: i.name, text: i.text,
         ratio: i.ratio, x: i.x, y: i.y, w: i.w, h: i.h,
+        // the renderer cannot read a file name, so hand it the result
+        ...(i.kind === "file" ? { fileKind: fileKind(i.name), fileSize: fileSize(i.size) } : {}),
       })),
     },
     stamp: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
@@ -388,7 +397,7 @@ export default function Lockers({ deptView }) {
   return (
     <div className="flex gap-4 items-start flex-col lg:flex-row">
       <input ref={fileRef} type="file" className="hidden" multiple
-        accept={pendingKind === "video" ? "video/*" : "image/*"}
+        accept={pendingKind === "video" ? "video/*" : pendingKind === "file" ? undefined : "image/*"}
         onChange={(e) => onFiles(e.target.files)} />
 
       {/* the lockers in this department */}
@@ -658,6 +667,7 @@ export default function Lockers({ deptView }) {
             {[
               { kind: "image", Icon: ImageIcon, title: "Images", note: "JPG, PNG or WebP. Pick as many as you like." },
               { kind: "video", Icon: Film, title: "Videos", note: "MP4 or MOV, up to 50 MB each." },
+              { kind: "file", Icon: FileText, title: "Any file", note: "PSD, AI, PDF, Word, Excel, ZIP. Up to 50 MB each." },
             ].map(({ kind, Icon, title, note: hint }) => (
               <button key={kind} onClick={() => chooseFile(kind)}
                 className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 mb-2 text-left"
@@ -689,7 +699,8 @@ function LockerCard({ item, selected, selecting = false, picked = false, onToggl
   /* The card is drawn at the file's own proportions, whatever height happens
      to be stored. The frame then matches the picture exactly, so it fills the
      card with no bars down the sides and nothing cropped. */
-  const ratio = isNote ? 0 : Number(item.ratio) || 0;
+  const isFile = item.kind === "file";
+  const ratio = isNote || isFile ? 0 : Number(item.ratio) || 0;
   const height = ratio ? Math.round(item.w / ratio) + NAME_ROW : item.h;
   const mediaHeight = height - NAME_ROW;
 
@@ -716,7 +727,32 @@ function LockerCard({ item, selected, selecting = false, picked = false, onToggl
         </>
       )}
       {/* double-clicking the picture opens it too */}
-      {isNote ? (
+      {isFile ? (
+        /* No preview to give, so the card states what it is: the kind of file,
+           its name, and how big it is. */
+        <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: "10px 11px" }}>
+          <span style={{
+            alignSelf: "flex-start", borderRadius: 999, padding: "2px 7px", fontSize: 9.5, fontWeight: 800,
+            letterSpacing: ".04em", textTransform: "uppercase", background: "var(--dim)", color: "var(--text-2)",
+          }}>{fileKind(item.name)}</span>
+
+          <span style={{ display: "flex", alignItems: "center", gap: 7, marginTop: 8, minWidth: 0 }}>
+            <FileText size={16} style={{ color: "var(--muted)", flex: "none" }} />
+            <input defaultValue={item.name} key={item.name}
+              onPointerDown={(e) => e.stopPropagation()}
+              onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== item.name) onRename(v); }}
+              onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+              title="Rename"
+              style={{
+                flex: 1, minWidth: 0, background: "transparent", border: "none", outline: "none",
+                color: "var(--text)", fontSize: 12.5, fontWeight: 600, fontFamily: "inherit",
+                whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+              }} />
+          </span>
+
+          <span style={{ marginTop: "auto", fontSize: 11, color: "var(--muted)" }}>{fileSize(item.size)}</span>
+        </div>
+      ) : isNote ? (
         <textarea defaultValue={item.text}
           onPointerDown={(e) => e.stopPropagation()}
           onBlur={(e) => { if (e.target.value !== item.text) onText(e.target.value); }}
@@ -766,10 +802,17 @@ function LockerCard({ item, selected, selecting = false, picked = false, onToggl
       <div className="lk-tools" style={{ position: "absolute", top: 5, right: 5, display: "flex", gap: 4 }}>
         {!isNote && (
           <>
-            <button onClick={(e) => { e.stopPropagation(); onPreview(); }}
-              onPointerDown={(e) => e.stopPropagation()} title="Preview" style={toolBtn}>
-              <Maximize2 size={10} />
-            </button>
+            {isFile ? (
+              <a href={item.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()} title="Open" style={toolBtn}>
+                <Maximize2 size={10} />
+              </a>
+            ) : (
+              <button onClick={(e) => { e.stopPropagation(); onPreview(); }}
+                onPointerDown={(e) => e.stopPropagation()} title="Preview" style={toolBtn}>
+                <Maximize2 size={10} />
+              </button>
+            )}
             <a href={item.url} download={item.name || "file"} onClick={(e) => e.stopPropagation()}
               onPointerDown={(e) => e.stopPropagation()} title="Download" style={toolBtn}>
               <Download size={10} />
