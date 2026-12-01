@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { Download, Check, ChevronDown } from "lucide-react";
+import { Download, Check, ChevronDown, ExternalLink } from "lucide-react";
 import { CHANNELS } from "../../../lib/locker-channels";
 import { fileKind, fileSize } from "../../../lib/locker-files";
 import { downloadLockerFiles } from "../../../lib/locker-download";
@@ -95,7 +95,8 @@ export default function PublicLockerPage() {
     return <main style={shell}><p style={{ fontSize: 13, color: "var(--muted)" }}>Loading…</p></main>;
   }
 
-  const media = locker.items.filter((i) => i.kind !== "note");
+  // links point elsewhere, so they are not part of a download
+  const media = locker.items.filter((i) => i.kind !== "note" && i.kind !== "link");
   const chosen = media.filter((i) => picks.includes(i.id));
   const allChosen = media.length > 0 && chosen.length === media.length;
   const togglePick = (id) => setPicks((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -226,7 +227,8 @@ export default function PublicLockerPage() {
                 const tint = TINT[item.kind] || TINT.image;
                 // drawn at the file's own proportions, so it fills its frame
                 const isFile = item.kind === "file";
-                const ratio = isNote || isFile ? 0 : Number(item.ratio) || 0;
+                const isLink = item.kind === "link";
+                const ratio = isNote || isFile || isLink ? 0 : Number(item.ratio) || 0;
                 const height = ratio ? Math.round(item.w / ratio) + 28 : item.h;
                 const picked = picks.includes(item.id);
                 return (
@@ -239,7 +241,30 @@ export default function PublicLockerPage() {
                       border: `1px solid ${picked ? "#F0784B" : isNote ? "#E8D3A6" : "var(--border)"}`,
                       boxShadow: picked ? "0 0 0 2px #F0784B" : "0 1px 3px rgba(0,0,0,.18)",
                     }}>
-                    {isFile ? (
+                    {isLink ? (
+                      <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+                        {item.preview ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={item.preview} alt={item.name || "Link"}
+                            style={{ width: "100%", height: item.h - 34, objectFit: "cover", display: "block" }} />
+                        ) : (
+                          <div style={{
+                            display: "flex", alignItems: "center", justifyContent: "center", height: item.h - 34,
+                            background: "var(--col)", color: "var(--muted)", fontSize: 12, padding: "0 12px",
+                            overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis",
+                          }}>{item.url}</div>
+                        )}
+                        <div style={{
+                          padding: "6px 9px", fontSize: 11.5, color: "var(--text-2)",
+                          borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", gap: 6,
+                        }}>
+                          <ExternalLink size={11} style={{ flex: "none", color: "var(--muted)" }} />
+                          <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {item.name}
+                          </span>
+                        </div>
+                      </div>
+                    ) : isFile ? (
                       /* nothing to preview, so the card says what it is */
                       <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: "10px 11px" }}>
                         <span style={{
