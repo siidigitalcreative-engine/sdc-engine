@@ -4,10 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { upload as uploadToBlob } from "@vercel/blob/client";
 import {
   Plus, Trash2, X, Globe2, Copy, ExternalLink, Image as ImageIcon, Film, StickyNote, Lock,
-  Maximize2, Download, Check, CheckSquare, Send, ChevronDown, FileText,
+  Maximize2, Download, Check, CheckSquare, Send, ChevronDown, FileText, Link as LinkIcon,
 } from "lucide-react";
 import { useAuth } from "./auth";
 import { CHANNELS } from "./lib/locker-channels";
+import { describeLink, defaultLinkName, linkLabel } from "./lib/locker-links";
 import { fileKind, fileSize } from "./lib/locker-files";
 import { useLarkSend } from "./LarkSend";
 import { downloadLockerFiles } from "./lib/locker-download";
@@ -32,6 +33,7 @@ export default function Lockers({ deptView }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [picker, setPicker] = useState(false);
+  const [linkDraft, setLinkDraft] = useState(null);
   const [preview, setPreview] = useState(null);
   const [progress, setProgress] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -120,7 +122,8 @@ export default function Lockers({ deptView }) {
 
   /* ---- downloading: everything, or just the files that were ticked ---- */
 
-  const media = locker ? locker.items.filter((i) => i.kind !== "note") : [];
+  // what can actually be downloaded: links point elsewhere, notes are text
+  const media = locker ? locker.items.filter((i) => i.kind !== "note" && i.kind !== "link") : [];
   const chosen = media.filter((i) => picks.includes(i.id));
   const allChosen = media.length > 0 && chosen.length === media.length;
   const togglePick = (id) => setPicks((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -252,6 +255,28 @@ export default function Lockers({ deptView }) {
     probe.onerror = () => done(1);
     probe.src = src;
   });
+
+  const openLinkDialog = () => { setPicker(false); setLinkDraft({ url: "", name: "" }); };
+
+  const addLink = () => {
+    if (!locker || !linkDraft) return;
+    const described = describeLink(linkDraft.url);
+    if (!described) { setError("Paste a link first."); return; }
+
+    const at = freeSpot(itemsRef.current);
+    const preview = described.preview;
+
+    saveItems([...itemsRef.current, {
+      id: `ln-${Date.now().toString(36)}`,
+      kind: "link",
+      url: described.url,
+      name: linkDraft.name.trim() || defaultLinkName(described),
+      preview,
+      // a card with a picture keeps room for it; one without is a short block
+      x: at.x, y: at.y, w: 230, h: preview ? 230 : 118,
+    }]);
+    setLinkDraft(null);
+  };
 
   const addNote = () => {
     if (!locker) return;
@@ -416,7 +441,7 @@ export default function Lockers({ deptView }) {
 
         <div className="flex flex-col gap-1 lg:max-h-[70vh] overflow-y-auto">
           {lockers.map((l) => {
-            const media = l.items.filter((i) => i.kind !== "note").length;
+            const media = l.items.filter((i) => i.kind !== "note" && i.kind !== "link").length;
             const on = l.id === currentId;
             return (
               <button key={l.id} onClick={() => { setCurrentId(l.id); setSelected(""); setPicks([]); }}
@@ -657,6 +682,50 @@ export default function Lockers({ deptView }) {
 
       {larkPicker}
 
+      {/* paste a link */}
+      {linkDraft && (
+        <div role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setLinkDraft(null); }}
+          style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(10,8,12,.72)",
+            display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div className="rounded-2xl p-4 w-full max-w-sm"
+            style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
+            <h3 className="text-base font-semibold" style={{ color: "var(--text)" }}>Add a link</h3>
+            <p className="text-xs mb-3" style={{ color: "var(--muted)" }}>
+              A Google Drive link shows the file&rsquo;s preview, as long as the file is shared with anyone holding the link.
+            </p>
+
+            <input autoFocus value={linkDraft.url} placeholder="https://drive.google.com/file/d/…"
+              onChange={(e) => setLinkDraft((d) => ({ ...d, url: e.target.value }))}
+              onKeyDown={(e) => { if (e.key === "Enter") addLink(); }}
+              className="w-full rounded-xl px-3 py-2 text-sm outline-none mb-2"
+              style={{ background: "var(--col)", border: "1px solid var(--border)", color: "var(--text)" }} />
+
+            <input value={linkDraft.name} placeholder="Label (optional)"
+              onChange={(e) => setLinkDraft((d) => ({ ...d, name: e.target.value }))}
+              onKeyDown={(e) => { if (e.key === "Enter") addLink(); }}
+              className="w-full rounded-xl px-3 py-2 text-sm outline-none mb-3"
+              style={{ background: "var(--col)", border: "1px solid var(--border)", color: "var(--text)" }} />
+
+            {linkDraft.url.trim() && (
+              <p className="text-[11px] mb-3" style={{ color: "var(--faint)" }}>
+                {describeLink(linkDraft.url)?.preview
+                  ? "A preview will be shown on the card."
+                  : "No preview for this address, so the card will show the link itself."}
+              </p>
+            )}
+
+            <div className="flex gap-2">
+              <button onClick={() => setLinkDraft(null)}
+                className="flex-1 rounded-xl px-3 py-2 text-sm"
+                style={{ border: "1px solid var(--border)", color: "var(--text-2)" }}>Cancel</button>
+              <button onClick={addLink} disabled={!linkDraft.url.trim()}
+                className="flex-1 rounded-xl px-3 py-2 text-sm font-semibold"
+                style={{ background: ACCENT, color: ON_ACCENT, opacity: linkDraft.url.trim() ? 1 : 0.55 }}>Add</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* what are you adding */}
       {picker && (
         <div role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setPicker(false); }}
@@ -671,8 +740,9 @@ export default function Lockers({ deptView }) {
               { kind: "image", Icon: ImageIcon, title: "Images", note: "JPG, PNG or WebP. Pick as many as you like." },
               { kind: "video", Icon: Film, title: "Videos", note: "MP4 or MOV, up to 500 MB each." },
               { kind: "file", Icon: FileText, title: "Any file", note: "PSD, AI, PDF, Word, Excel, ZIP. Up to 500 MB each." },
+              { kind: "link", Icon: LinkIcon, title: "Link", note: "A Google Drive link shows its preview." },
             ].map(({ kind, Icon, title, note: hint }) => (
-              <button key={kind} onClick={() => chooseFile(kind)}
+              <button key={kind} onClick={() => (kind === "link" ? openLinkDialog() : chooseFile(kind))}
                 className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 mb-2 text-left"
                 style={{ background: "var(--col)", border: "1px solid var(--border)" }}>
                 <Icon size={17} style={{ color: "var(--muted)" }} />
@@ -703,7 +773,8 @@ function LockerCard({ item, selected, selecting = false, picked = false, onToggl
      to be stored. The frame then matches the picture exactly, so it fills the
      card with no bars down the sides and nothing cropped. */
   const isFile = item.kind === "file";
-  const ratio = isNote || isFile ? 0 : Number(item.ratio) || 0;
+  const isLink = item.kind === "link";
+  const ratio = isNote || isFile || isLink ? 0 : Number(item.ratio) || 0;
   const height = ratio ? Math.round(item.w / ratio) + NAME_ROW : item.h;
   const mediaHeight = height - NAME_ROW;
 
@@ -730,7 +801,45 @@ function LockerCard({ item, selected, selecting = false, picked = false, onToggl
         </>
       )}
       {/* double-clicking the picture opens it too */}
-      {isFile ? (
+      {isLink ? (
+        /* A Drive file shows its thumbnail; anything else, and a thumbnail
+           that will not load, shows the address instead. */
+        <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+          {item.preview && !previewFailed ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={item.preview} alt={item.name || "Link"} onError={() => setPreviewFailed(true)}
+              onDoubleClick={() => window.open(item.url, "_blank", "noreferrer")}
+              style={{ width: "100%", height: item.h - 46, objectFit: "cover", display: "block" }} />
+          ) : (
+            <div style={{
+              display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
+              height: item.h - 46, background: "var(--col)", color: "var(--muted)", fontSize: 12,
+              padding: "0 12px", textAlign: "center", overflow: "hidden",
+            }}>
+              <LinkIcon size={14} style={{ flex: "none" }} />
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.url}</span>
+            </div>
+          )}
+
+          <div style={{ padding: "5px 9px 0", borderTop: "1px solid var(--border)" }}>
+            <span style={{
+              display: "inline-block", borderRadius: 999, padding: "1px 7px", fontSize: 9,
+              fontWeight: 800, letterSpacing: ".04em", background: "var(--dim)", color: "var(--text-2)",
+            }}>{linkLabel(describeLink(item.url))}</span>
+          </div>
+
+          <input defaultValue={item.name} key={item.name}
+            onPointerDown={(e) => e.stopPropagation()}
+            onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== item.name) onRename(v); }}
+            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+            title="Rename"
+            style={{
+              width: "100%", padding: "2px 9px 7px", fontSize: 11.5, color: "var(--text-2)",
+              border: "none", background: "transparent", outline: "none", fontFamily: "inherit",
+              whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+            }} />
+        </div>
+      ) : isFile ? (
         /* No preview to give, so the card states what it is: the kind of file,
            its name, and how big it is. */
         <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: "10px 11px" }}>
@@ -805,7 +914,45 @@ function LockerCard({ item, selected, selecting = false, picked = false, onToggl
       <div className="lk-tools" style={{ position: "absolute", top: 5, right: 5, display: "flex", gap: 4 }}>
         {!isNote && (
           <>
-            {isFile ? (
+            {isLink ? (
+        /* A Drive file shows its thumbnail; anything else, and a thumbnail
+           that will not load, shows the address instead. */
+        <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+          {item.preview && !previewFailed ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={item.preview} alt={item.name || "Link"} onError={() => setPreviewFailed(true)}
+              onDoubleClick={() => window.open(item.url, "_blank", "noreferrer")}
+              style={{ width: "100%", height: item.h - 46, objectFit: "cover", display: "block" }} />
+          ) : (
+            <div style={{
+              display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
+              height: item.h - 46, background: "var(--col)", color: "var(--muted)", fontSize: 12,
+              padding: "0 12px", textAlign: "center", overflow: "hidden",
+            }}>
+              <LinkIcon size={14} style={{ flex: "none" }} />
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.url}</span>
+            </div>
+          )}
+
+          <div style={{ padding: "5px 9px 0", borderTop: "1px solid var(--border)" }}>
+            <span style={{
+              display: "inline-block", borderRadius: 999, padding: "1px 7px", fontSize: 9,
+              fontWeight: 800, letterSpacing: ".04em", background: "var(--dim)", color: "var(--text-2)",
+            }}>{linkLabel(describeLink(item.url))}</span>
+          </div>
+
+          <input defaultValue={item.name} key={item.name}
+            onPointerDown={(e) => e.stopPropagation()}
+            onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== item.name) onRename(v); }}
+            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+            title="Rename"
+            style={{
+              width: "100%", padding: "2px 9px 7px", fontSize: 11.5, color: "var(--text-2)",
+              border: "none", background: "transparent", outline: "none", fontFamily: "inherit",
+              whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+            }} />
+        </div>
+      ) : isFile ? (
               <a href={item.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()} title="Open" style={toolBtn}>
                 <Maximize2 size={10} />
@@ -816,10 +963,12 @@ function LockerCard({ item, selected, selecting = false, picked = false, onToggl
                 <Maximize2 size={10} />
               </button>
             )}
-            <a href={item.url} download={item.name || "file"} onClick={(e) => e.stopPropagation()}
-              onPointerDown={(e) => e.stopPropagation()} title="Download" style={toolBtn}>
-              <Download size={10} />
-            </a>
+            {!isLink && (
+              <a href={item.url} download={item.name || "file"} onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()} title="Download" style={toolBtn}>
+                <Download size={10} />
+              </a>
+            )}
           </>
         )}
         <button onClick={(e) => { e.stopPropagation(); onRemove(); }}
