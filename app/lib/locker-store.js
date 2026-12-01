@@ -38,6 +38,20 @@ function normalizeItem(item) {
   };
 }
 
+/* Where the ad has already been put up. Only these three, because a free
+   text field here would turn into a dozen spellings of the same shop. */
+export const CHANNELS = [
+  { id: "lazada", name: "Lazada", color: "#2E6BE6", soft: "#E3EAFB" },
+  { id: "shopee", name: "Shopee", color: "#E5533D", soft: "#FBE4E0" },
+  { id: "shopify", name: "Shopify", color: "#3FA37A", soft: "#DEF1E7" },
+];
+
+function normalizeChannels(channels) {
+  const out = {};
+  CHANNELS.forEach(({ id }) => { out[id] = Boolean(channels?.[id]); });
+  return out;
+}
+
 function normalizeLocker(locker) {
   const items = (Array.isArray(locker?.items) ? locker.items : [])
     .map(normalizeItem)
@@ -48,6 +62,7 @@ function normalizeLocker(locker) {
     id: clean(locker?.id, 60) || newId("lk"),
     name: clean(locker?.name, 120) || "Untitled locker",
     brand: clean(locker?.brand, 80),
+    channels: normalizeChannels(locker?.channels),
     items,
     /* Its own read-only link. The token is the whole credential, so it is long
        and random, and turning sharing off keeps it: switching back on restores
@@ -164,6 +179,7 @@ export async function getSharedLocker(token) {
   return {
     name: found.name,
     brand: found.brand,
+    channels: found.channels,
     items: found.items,
     updatedAt: found.updatedAt,
   };
