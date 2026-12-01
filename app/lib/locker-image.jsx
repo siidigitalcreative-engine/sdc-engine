@@ -59,7 +59,8 @@ export function buildLockerImage(payload = {}) {
 
   /* The heading's real height, so the gap under it matches the one above it
      and the board is never squeezed. Lines are counted at their own size. */
-  const headH = (locker.brand ? 17 + 4 : 0) + 34 + 4 + 17;
+  const channelRow = Array.isArray(locker.channels) && locker.channels.length ? 22 + 8 : 0;
+  const headH = (locker.brand ? 17 + 4 : 0) + 34 + 4 + 17 + channelRow;
   const height = Math.round(boardH * scale) + PAD * 3 + headH;
 
   const element = (
@@ -80,6 +81,19 @@ export function buildLockerImage(payload = {}) {
           {items.filter((i) => i.kind !== "note").length === 1 ? "" : "s"}
           {payload.stamp ? ` · ${payload.stamp}` : ""}
         </div>
+
+        {Array.isArray(locker.channels) && locker.channels.length ? (
+          <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+            {locker.channels.map((channel) => (
+              <div key={channel.name} style={{
+                display: "flex", alignItems: "center", borderRadius: 999, padding: "3px 10px",
+                fontSize: 12, fontWeight: 700, background: channel.soft || "#2A2430", color: channel.color || C.text2,
+              }}>
+                {`Uploaded on ${channel.name}`}
+              </div>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {/* the board */}
