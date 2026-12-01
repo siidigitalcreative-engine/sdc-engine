@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { Download, Check, ChevronDown } from "lucide-react";
 import { CHANNELS } from "../../../lib/locker-channels";
+import { fileKind, fileSize } from "../../../lib/locker-files";
 import { downloadLockerFiles } from "../../../lib/locker-download";
 
 const TINT = { image: { fg: "#3E8ED0", bg: "#E3EEF9" }, video: { fg: "#7C5CD8", bg: "#EBE4FA" } };
@@ -224,7 +225,8 @@ export default function PublicLockerPage() {
                 const isNote = item.kind === "note";
                 const tint = TINT[item.kind] || TINT.image;
                 // drawn at the file's own proportions, so it fills its frame
-                const ratio = isNote ? 0 : Number(item.ratio) || 0;
+                const isFile = item.kind === "file";
+                const ratio = isNote || isFile ? 0 : Number(item.ratio) || 0;
                 const height = ratio ? Math.round(item.w / ratio) + 28 : item.h;
                 const picked = picks.includes(item.id);
                 return (
@@ -237,7 +239,21 @@ export default function PublicLockerPage() {
                       border: `1px solid ${picked ? "#F0784B" : isNote ? "#E8D3A6" : "var(--border)"}`,
                       boxShadow: picked ? "0 0 0 2px #F0784B" : "0 1px 3px rgba(0,0,0,.18)",
                     }}>
-                    {isNote ? (
+                    {isFile ? (
+                      /* nothing to preview, so the card says what it is */
+                      <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: "10px 11px" }}>
+                        <span style={{
+                          alignSelf: "flex-start", borderRadius: 999, padding: "2px 7px", fontSize: 9.5,
+                          fontWeight: 800, letterSpacing: ".04em", textTransform: "uppercase",
+                          background: "var(--dim)", color: "var(--text-2)",
+                        }}>{fileKind(item.name)}</span>
+                        <span style={{
+                          marginTop: 8, fontSize: 12.5, fontWeight: 600, color: "var(--text)",
+                          overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                        }}>{item.name}</span>
+                        <span style={{ marginTop: "auto", fontSize: 11, color: "var(--muted)" }}>{fileSize(item.size)}</span>
+                      </div>
+                    ) : isNote ? (
                       <div style={{ padding: "10px 11px", fontSize: 12.5, lineHeight: 1.5, color: "#4A3A16", whiteSpace: "pre-wrap" }}>
                         {item.text}
                       </div>
