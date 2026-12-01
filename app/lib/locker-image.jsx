@@ -30,7 +30,8 @@ function fitName(name, cardWidth, fontSize) {
 
 // A card is drawn at its file's proportions, the same rule the board uses.
 const drawnHeight = (item) => {
-  const ratio = item.kind === "note" || item.kind === "file" ? 0 : Number(item.ratio) || 0;
+  const ratio = item.kind === "note" || item.kind === "file" || item.kind === "link"
+    ? 0 : Number(item.ratio) || 0;
   return ratio ? Math.round(item.w / ratio) + NAME_ROW : item.h;
 };
 
@@ -115,6 +116,38 @@ export function buildLockerImage(payload = {}) {
           const w = Math.round(item.w * scale);
           const cardH = Math.round(h * scale);
           const mediaH = cardH - Math.round(NAME_ROW * scale);
+
+          if (item.kind === "link") {
+            const labelH = Math.round(34 * scale);
+            return (
+              <div key={item.id} style={{
+                position: "absolute", left, top, width: w, height: cardH,
+                display: "flex", flexDirection: "column",
+                background: C.card, border: `1px solid ${C.border}`, borderRadius: Math.round(12 * scale),
+                overflow: "hidden",
+              }}>
+                {item.preview ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={item.preview} alt="" width={w} height={cardH - labelH}
+                    style={{ width: w, height: cardH - labelH, objectFit: "cover" }} />
+                ) : (
+                  <div style={{
+                    display: "flex", width: w, height: cardH - labelH, background: C.col,
+                    alignItems: "center", justifyContent: "center", color: C.faint,
+                    fontSize: Math.max(9, Math.round(11 * scale)), padding: `0 ${Math.round(10 * scale)}px`,
+                  }}>{fitName(item.url, w, Math.max(9, Math.round(11 * scale)))}</div>
+                )}
+
+                <div style={{
+                  display: "flex", width: w, height: labelH, alignItems: "center",
+                  padding: `0 ${Math.round(9 * scale)}px`, borderTop: `1px solid ${C.border}`,
+                  color: C.text2, fontSize: Math.max(9, Math.round(11.5 * scale)),
+                }}>
+                  {fitName(item.name, w, Math.max(9, Math.round(11.5 * scale)))}
+                </div>
+              </div>
+            );
+          }
 
           if (item.kind === "file") {
             // nothing to draw, so the card states the kind, the name and the size
