@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { Download, Check, ChevronDown } from "lucide-react";
+import { CHANNELS } from "../../../lib/locker-channels";
 import { downloadLockerFiles } from "../../../lib/locker-download";
 
 const TINT = { image: { fg: "#3E8ED0", bg: "#E3EEF9" }, video: { fg: "#7C5CD8", bg: "#EBE4FA" } };
@@ -130,6 +131,21 @@ export default function PublicLockerPage() {
           <p style={{ fontSize: 12.5, color: "var(--muted)", margin: "4px 0 0" }}>
             {media.length} file{media.length === 1 ? "" : "s"}
           </p>
+
+          {/* where this ad is already live */}
+          {CHANNELS.some((c) => locker.channels?.[c.id]) && (
+            <div style={{ display: "flex", gap: 6, marginTop: 7, flexWrap: "wrap" }}>
+              {CHANNELS.filter((c) => locker.channels?.[c.id]).map((c) => (
+                <span key={c.id} style={{
+                  display: "inline-flex", alignItems: "center", gap: 4, borderRadius: 999,
+                  padding: "3px 10px 3px 7px", fontSize: 11, fontWeight: 700,
+                  background: c.soft, color: c.color,
+                }}>
+                  <Check size={11} /> Uploaded on {c.name}
+                </span>
+              ))}
+            </div>
+          )}
           </div>
 
           {media.length > 0 && (
