@@ -10,7 +10,7 @@ const PATHNAME = "sdc/lockers.json";
 /* "file" is anything that cannot be shown on the board: a PSD, an AI file, a
    PDF, a Word or Excel document, an archive. It is kept and handed back, with
    its name and size, rather than previewed. */
-const ITEM_KINDS = ["image", "video", "note", "file"];
+const ITEM_KINDS = ["image", "video", "note", "file", "link"];
 
 const clean = (v, max = 160) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
 const num = (v, fallback, min, max) => {
@@ -30,6 +30,8 @@ function normalizeItem(item) {
     name: clean(item?.name, 140),
     // bytes, for the size shown on a file card; 0 when it was not reported
     size: Math.max(0, Math.min(5e10, Number(item?.size) || 0)),
+    // a link card's picture, when the service offers one
+    preview: kind === "link" ? clean(item?.preview, 600) : "",
     // notes carry their text; media carry a caption in `name`
     text: kind === "note" ? String(item?.text ?? "").slice(0, 2000) : "",
     // the file's own proportions, so a card is never cropped or stretched
