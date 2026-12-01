@@ -767,6 +767,7 @@ const NAME_ROW = 28;
 
 function LockerCard({ item, selected, selecting = false, picked = false, onToggle, onGrab, onResize, onRemove, onText, onRename, onPreview, onRatio }) {
   const tint = TINT[item.kind] || TINT.image;
+  const [previewFailed, setPreviewFailed] = useState(false);   // a thumbnail that will not load falls back to the address
   const isNote = item.kind === "note";
 
   /* The card is drawn at the file's own proportions, whatever height happens
@@ -914,45 +915,7 @@ function LockerCard({ item, selected, selecting = false, picked = false, onToggl
       <div className="lk-tools" style={{ position: "absolute", top: 5, right: 5, display: "flex", gap: 4 }}>
         {!isNote && (
           <>
-            {isLink ? (
-        /* A Drive file shows its thumbnail; anything else, and a thumbnail
-           that will not load, shows the address instead. */
-        <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-          {item.preview && !previewFailed ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={item.preview} alt={item.name || "Link"} onError={() => setPreviewFailed(true)}
-              onDoubleClick={() => window.open(item.url, "_blank", "noreferrer")}
-              style={{ width: "100%", height: item.h - 46, objectFit: "cover", display: "block" }} />
-          ) : (
-            <div style={{
-              display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
-              height: item.h - 46, background: "var(--col)", color: "var(--muted)", fontSize: 12,
-              padding: "0 12px", textAlign: "center", overflow: "hidden",
-            }}>
-              <LinkIcon size={14} style={{ flex: "none" }} />
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.url}</span>
-            </div>
-          )}
-
-          <div style={{ padding: "5px 9px 0", borderTop: "1px solid var(--border)" }}>
-            <span style={{
-              display: "inline-block", borderRadius: 999, padding: "1px 7px", fontSize: 9,
-              fontWeight: 800, letterSpacing: ".04em", background: "var(--dim)", color: "var(--text-2)",
-            }}>{linkLabel(describeLink(item.url))}</span>
-          </div>
-
-          <input defaultValue={item.name} key={item.name}
-            onPointerDown={(e) => e.stopPropagation()}
-            onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== item.name) onRename(v); }}
-            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-            title="Rename"
-            style={{
-              width: "100%", padding: "2px 9px 7px", fontSize: 11.5, color: "var(--text-2)",
-              border: "none", background: "transparent", outline: "none", fontFamily: "inherit",
-              whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-            }} />
-        </div>
-      ) : isFile ? (
+            {isLink || isFile ? (
               <a href={item.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()} title="Open" style={toolBtn}>
                 <Maximize2 size={10} />
