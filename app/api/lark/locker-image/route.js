@@ -5,6 +5,7 @@ import { resolveWebhook } from "../../../lib/lark-target-store";
 import { buildLockerImage } from "../../../lib/locker-image";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 const LARK = "https://open.larksuite.com";
 
 async function getToken() {
@@ -23,6 +24,7 @@ async function getToken() {
 
 
 export async function POST(request) {
+  let step = "destination";
   try {
     const body = await request.json().catch(() => ({}));
     const webhook = await resolveWebhook(body.target, "tasks");
@@ -42,12 +44,15 @@ export async function POST(request) {
     });
 
     const payload = { ...body, locker: { ...body.locker, items } };
+    step = "render";
     const { element, width, height } = buildLockerImage(payload);
     const png = new Uint8Array(
       await new ImageResponse(element, { width, height, fonts: await interFonts() }).arrayBuffer()
     );
 
+    step = "token";
     const token = await getToken();
+    step = "upload";
     const form = new FormData();
     form.append("image_type", "message");
     form.append("image", new Blob([png], { type: "image/png" }), "locker.png");
@@ -87,6 +92,7 @@ export async function POST(request) {
         }
       : { msg_type: "image", content: { image_key: uploadData.data.image_key } };
 
+    step = "send";
     const sendRes = await fetch(webhook, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -99,6 +105,7 @@ export async function POST(request) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    return NextResponse.json({ error: error.message || "Unable to send the locker to Lark." }, { status: 500 });
+    console.error("Locker Lark send failed at stage:", step);
+    return NextResponse.json({ step, error: `Locker send failed at ${step}. ${step === "render" ? "Check board image formats and availability." : step === "token" ? "Check Lark app credentials." : step === "upload" ? "Check image upload permissions and size." : step === "send" ? "Check the selected Lark group bot." : "Check the selected destination."}` }, { status: 500 });
   }
 }
