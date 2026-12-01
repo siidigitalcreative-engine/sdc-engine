@@ -3,6 +3,7 @@ import { ImageResponse } from "next/og";
 import { interFonts } from "../../../lib/print-fonts";
 import { resolveWebhook } from "../../../lib/lark-target-store";
 import { buildLockerImage } from "../../../lib/locker-image";
+import { prepareLocker } from "../../../lib/locker-render-prep";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -37,13 +38,8 @@ export async function POST(request) {
     }
 
     // the renderer fetches pictures over the network, so paths must be absolute
-    const origin = new URL(request.url).origin;
-    const items = (body.locker?.items || []).map((item) => {
-      if (!item?.url || /^https?:\/\//i.test(item.url)) return item;
-      try { return { ...item, url: new URL(item.url, origin).toString() }; } catch { return { ...item, url: "" }; }
-    });
-
-    const payload = { ...body, locker: { ...body.locker, items } };
+    // paths made absolute, and link previews that will not load dropped
+    const payload = await prepareLocker(body, request);
     step = "render";
     const { element, width, height } = buildLockerImage(payload);
     const png = new Uint8Array(
