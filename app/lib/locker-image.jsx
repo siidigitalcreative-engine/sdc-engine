@@ -15,6 +15,7 @@ const C = {
 
 const PAD = 34;        // the same gap on all four sides
 const NAME_ROW = 28;
+const MAX_HEIGHT = 2400;
 const MAX_WIDTH = 2000;          // the PNG's own ceiling, before scaling down
 
 /* One line only, cut to what the card is actually wide enough to show.
@@ -49,7 +50,7 @@ export function buildLockerImage(payload = {}) {
   const boardW = Math.max(220, spanX - originX);
   const boardH = Math.max(120, spanY - originY);
 
-  const scale = Math.min(1, (MAX_WIDTH - PAD * 2) / boardW);
+  const scale = Math.min(1, (MAX_WIDTH - PAD * 2) / boardW, (MAX_HEIGHT - PAD * 3 - 120) / boardH);
 
   /* The picture hugs the board, so the gap on the right matches the left.
      The only reason it widens is a heading that would not otherwise fit. */
@@ -197,7 +198,7 @@ export function buildLockerImage(payload = {}) {
               background: C.card, border: `1px solid ${C.border}`, borderRadius: Math.round(12 * scale),
               overflow: "hidden",
             }}>
-              {item.url ? (
+              {item.kind === "image" && item.url ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={item.url} alt="" width={w} height={mediaH}
                   style={{ width: w, height: mediaH, objectFit: "cover" }} />
@@ -205,7 +206,7 @@ export function buildLockerImage(payload = {}) {
                 <div style={{
                   display: "flex", width: w, height: mediaH, background: C.col,
                   alignItems: "center", justifyContent: "center", color: C.faint, fontSize: 14,
-                }}>{item.kind}</div>
+                }}>{item.kind === "video" ? "VIDEO" : item.kind}</div>
               )}
               <div style={{
                 display: "flex", width: w, height: Math.round(NAME_ROW * scale),
