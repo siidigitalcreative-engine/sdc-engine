@@ -1,5 +1,9 @@
 /* Renders a locker as a PNG: every card where it sits on the board.
 
+   A card that is neither a picture nor a note arrives with fileKind and
+   fileSize already worked out, since this runs where the helpers that read a
+   file name do not.
+
    Satori has no CSS grid and no object-fit on a container, so each card is an
    absolutely positioned flex box and each picture is sized to its own card. */
 
@@ -26,7 +30,7 @@ function fitName(name, cardWidth, fontSize) {
 
 // A card is drawn at its file's proportions, the same rule the board uses.
 const drawnHeight = (item) => {
-  const ratio = item.kind === "note" ? 0 : Number(item.ratio) || 0;
+  const ratio = item.kind === "note" || item.kind === "file" ? 0 : Number(item.ratio) || 0;
   return ratio ? Math.round(item.w / ratio) + NAME_ROW : item.h;
 };
 
@@ -111,6 +115,33 @@ export function buildLockerImage(payload = {}) {
           const w = Math.round(item.w * scale);
           const cardH = Math.round(h * scale);
           const mediaH = cardH - Math.round(NAME_ROW * scale);
+
+          if (item.kind === "file") {
+            // nothing to draw, so the card states the kind, the name and the size
+            return (
+              <div key={item.id} style={{
+                position: "absolute", left, top, width: w, height: cardH,
+                display: "flex", flexDirection: "column", justifyContent: "space-between",
+                background: C.card, border: `1px solid ${C.border}`, borderRadius: Math.round(12 * scale),
+                padding: Math.round(11 * scale),
+              }}>
+                <div style={{
+                  display: "flex", alignSelf: "flex-start", borderRadius: 999,
+                  padding: `${Math.round(2 * scale)}px ${Math.round(8 * scale)}px`,
+                  fontSize: Math.max(8, Math.round(10 * scale)), fontWeight: 800, letterSpacing: 0.6,
+                  background: C.col, color: C.text2,
+                }}>{item.fileKind || "FILE"}</div>
+
+                <div style={{ display: "flex", fontSize: Math.max(10, Math.round(13 * scale)), fontWeight: 600, color: C.text }}>
+                  {fitName(item.name, w, Math.max(10, Math.round(13 * scale)))}
+                </div>
+
+                <div style={{ display: "flex", fontSize: Math.max(8, Math.round(11 * scale)), color: C.muted }}>
+                  {item.fileSize || ""}
+                </div>
+              </div>
+            );
+          }
 
           if (item.kind === "note") {
             return (
