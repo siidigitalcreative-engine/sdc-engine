@@ -97,6 +97,11 @@ export default function PublicLockerPage() {
 
   // links point elsewhere, so they are not part of a download
   const media = locker.items.filter((i) => i.kind !== "note" && i.kind !== "link");
+  // only ordinary web addresses are ever followed
+  const openLink = (url) => {
+    const target = String(url || "").trim();
+    if (/^https?:\/\//i.test(target)) window.open(target, "_blank", "noopener,noreferrer");
+  };
   const chosen = media.filter((i) => picks.includes(i.id));
   const allChosen = media.length > 0 && chosen.length === media.length;
   const togglePick = (id) => setPicks((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -233,33 +238,41 @@ export default function PublicLockerPage() {
                 const picked = picks.includes(item.id);
                 return (
                   <div key={item.id}
-                    onClick={() => { if (!isNote) { if (selecting) togglePick(item.id); else setLightbox(item); } }}
+                    onClick={() => {
+                      if (isNote) return;
+                      // a link goes to where it points (Google Drive, say), never to a download
+                      if (isLink) { if (!selecting) openLink(item.url); return; }
+                      if (selecting) togglePick(item.id); else setLightbox(item);
+                    }}
                     style={{
                       position: "absolute", left: item.x, top: item.y, width: item.w, height,
-                      borderRadius: 12, overflow: "hidden", cursor: isNote ? "default" : selecting ? "pointer" : "zoom-in",
+                      borderRadius: 12, overflow: "hidden",
+                      cursor: isNote ? "default" : isLink ? (selecting ? "default" : "pointer") : selecting ? "pointer" : "zoom-in",
                       background: isNote ? "#FBE9C6" : "var(--card)",
                       border: `1px solid ${picked ? "#F0784B" : isNote ? "#E8D3A6" : "var(--border)"}`,
                       boxShadow: picked ? "0 0 0 2px #F0784B" : "0 1px 3px rgba(0,0,0,.18)",
                     }}>
                     {isLink ? (
                       <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-                        {item.preview ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={item.preview} alt={item.name || "Link"}
-                            style={{ width: "100%", height: item.h - 34, objectFit: "cover", display: "block" }} />
-                        ) : (
-                          <div style={{
-                            display: "flex", alignItems: "center", justifyContent: "center", height: item.h - 34,
-                            background: "var(--col)", color: "var(--muted)", fontSize: 12, padding: "0 12px",
-                            overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis",
-                          }}>{item.url}</div>
-                        )}
+                        <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+                          {item.preview ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={item.preview} alt={item.name || "Link"}
+                              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                          ) : (
+                            <div style={{
+                              display: "flex", alignItems: "center", justifyContent: "center", height: "100%",
+                              background: "var(--col)", color: "var(--muted)", fontSize: 12, padding: "0 12px",
+                              overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis",
+                            }}>{item.url}</div>
+                          )}
+                        </div>
                         <div style={{
-                          padding: "6px 9px", fontSize: 11.5, color: "var(--text-2)",
-                          borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", gap: 6,
+                          flex: "none", padding: "10px 12px 11px", fontSize: 12.5, fontWeight: 600, color: "var(--text)",
+                          borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", gap: 8,
                         }}>
-                          <ExternalLink size={11} style={{ flex: "none", color: "var(--muted)" }} />
-                          <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          <ExternalLink size={12} style={{ flex: "none", color: "var(--muted)" }} />
+                          <span style={{ minWidth: 0, lineHeight: "18px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                             {item.name}
                           </span>
                         </div>
