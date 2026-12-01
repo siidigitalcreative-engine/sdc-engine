@@ -7,6 +7,7 @@ import {
   Maximize2, Download, Check, CheckSquare, Send, ChevronDown,
 } from "lucide-react";
 import { useAuth } from "./auth";
+import { CHANNELS } from "./lib/locker-channels";
 import { useLarkSend } from "./LarkSend";
 import { downloadLockerFiles } from "./lib/locker-download";
 
@@ -331,6 +332,7 @@ export default function Lockers({ deptView }) {
     locker: {
       name: locker?.name || "Locker",
       brand: locker?.brand || "",
+      channels: CHANNELS.filter((c) => locker?.channels?.[c.id]),
       items: (locker?.items || []).map((i) => ({
         id: i.id, kind: i.kind, url: i.url, name: i.name, text: i.text,
         ratio: i.ratio, x: i.x, y: i.y, w: i.w, h: i.h,
@@ -414,6 +416,9 @@ export default function Lockers({ deptView }) {
                   <span className="block text-[12.5px] font-semibold truncate" style={{ color: "var(--text)" }}>{l.name}</span>
                   <span className="block text-[10.5px]" style={{ color: "var(--muted)" }}>
                     {media} file{media === 1 ? "" : "s"}
+                    {CHANNELS.filter((c) => l.channels?.[c.id]).length
+                      ? ` · ${CHANNELS.filter((c) => l.channels?.[c.id]).map((c) => c.name).join(", ")}`
+                      : ""}
                   </span>
                 </span>
                 {l.share?.enabled && <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ background: "#3FA37A" }} />}
@@ -450,6 +455,29 @@ export default function Lockers({ deptView }) {
                   onBlur={(e) => { if (e.target.value !== locker.brand) send("PATCH", { id: locker.id, patch: { brand: e.target.value } }); }}
                   className="bg-transparent outline-none text-xs w-full"
                   style={{ color: "var(--muted)" }} />
+
+                {/* Where this ad is already live. Ticking one shows it as a
+                    label here and on the shared link. */}
+                <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                  {CHANNELS.map((channel) => {
+                    const on = Boolean(locker.channels?.[channel.id]);
+                    return (
+                      <button key={channel.id} disabled={busy}
+                        onClick={() => send("PATCH", {
+                          id: locker.id,
+                          patch: { channels: { ...(locker.channels || {}), [channel.id]: !on } },
+                        })}
+                        title={on ? `Uploaded on ${channel.name}` : `Mark as uploaded on ${channel.name}`}
+                        className="rounded-full pl-1.5 pr-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1"
+                        style={on
+                          ? { background: channel.soft, color: channel.color, border: "1px solid transparent" }
+                          : { background: "transparent", color: "var(--faint)", border: "1px dashed var(--border)" }}>
+                        <Check size={11} style={{ opacity: on ? 1 : 0.35 }} />
+                        {on ? `Uploaded on ${channel.name}` : channel.name}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <button onClick={() => setPicker(true)} disabled={busy || uploading}
