@@ -23,6 +23,114 @@ const MAX_UPLOAD = 500 * 1024 * 1024;
 const GRID = 11;                          // cards settle on a light grid
 const snap = (n) => Math.round(n / GRID) * GRID;
 
+/* A still taken from a video, for the exported picture. Wide enough to stay
+   sharp on a card drawn at twice its size, small enough that a board full of
+   videos still posts in one request. */
+const POSTER_W = 520;
+const POSTER_WAIT = 7000;
+
+/* Where to look for a frame worth showing. Ads very often open on black or on
+   a fade-in, so the first choice is a moment in, with two later points to fall
+   back on when what is there is blank. */
+const posterTimes = (duration) => {
+  const d = Number(duration);
+  if (!Number.isFinite(d) || d <= 0) return [0];
+  const last = Math.max(0, d - 0.05);
+  return [...new Set([Math.min(1, d * 0.1), d * 0.25, d * 0.5].map((t) => Math.min(t, last)))];
+};
+
+/* Whether a frame is black, white or one flat colour, which is what a fade-in
+   or a leader card looks like. Judged from a scatter of pixels rather than all
+   of them, so it costs nothing. */
+const looksBlank = (canvas) => {
+  try {
+    const { width: w, height: h } = canvas;
+    const { data } = canvas.getContext("2d").getImageData(0, 0, w, h);
+    const step = Math.max(4, Math.floor((w * h) / 2000)) * 4;   // stays on pixel boundaries
+    let n = 0, sum = 0, sumSq = 0;
+    for (let i = 0; i + 2 < data.length; i += step) {
+      const luma = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      sum += luma;
+      sumSq += luma * luma;
+      n += 1;
+    }
+    if (!n) return true;
+    const mean = sum / n;
+    const spread = Math.sqrt(Math.max(0, sumSq / n - mean * mean));
+    return mean < 10 || spread < 3;
+  } catch {
+    return false;   // cannot tell, so take the frame as it is
+  }
+};
+
+/* Videos are served from this same site, through /api/attachments, so the
+   canvas is not tainted and the frame can be read back out. A video that will
+   not load, will not seek, or takes too long gives nothing back, and that card
+   simply keeps the plain label it has now. */
+const posterFrom = (url) => new Promise((resolve) => {
+  if (typeof document === "undefined" || !url) { resolve(""); return; }
+
+  const video = document.createElement("video");
+  const canvas = document.createElement("canvas");
+  let settled = false;
+  let timer = null;
+  let times = [0];
+  let at = 0;
+  let fallback = "";        // the first frame read, used if every one is blank
+
+  const finish = (value) => {
+    if (settled) return;
+    settled = true;
+    if (timer) clearTimeout(timer);
+    video.onloadeddata = video.onseeked = video.onerror = null;
+    try { video.removeAttribute("src"); video.load(); } catch { /* already gone */ }
+    resolve(value || fallback);
+  };
+
+  timer = setTimeout(() => finish(""), POSTER_WAIT);
+
+  const grab = () => {
+    try {
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if (!vw || !vh) return "";
+      const w = Math.min(POSTER_W, vw);
+      const h = Math.max(1, Math.round(w * (vh / vw)));
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext("2d").drawImage(video, 0, 0, w, h);
+      return canvas.toDataURL("image/jpeg", 0.72);
+    } catch {
+      return "";          // a tainted canvas, or nothing decoded yet
+    }
+  };
+
+  // Takes the frame at the current point, and moves on if there is nothing in it.
+  const consider = () => {
+    if (settled) return;
+    const frame = grab();
+    if (!frame) { finish(""); return; }
+    if (!looksBlank(canvas)) { finish(frame); return; }
+    if (!fallback) fallback = frame;
+    at += 1;
+    if (at >= times.length) { finish(fallback); return; }
+    video.onseeked = consider;
+    try { video.currentTime = times[at]; } catch { finish(fallback); }
+  };
+
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "auto";
+  video.onerror = () => finish("");
+  video.onloadeddata = () => {
+    times = posterTimes(video.duration);
+    at = 0;
+    if (!times[0]) { consider(); return; }
+    video.onseeked = consider;
+    try { video.currentTime = times[0]; } catch { consider(); }
+  };
+  video.src = url;
+});
+
 export default function Lockers({ deptView }) {
   const { department } = useAuth();
   const { openLarkSend, larkPicker } = useLarkSend();
@@ -407,37 +515,65 @@ export default function Lockers({ deptView }) {
   };
 
   /* What the renderer draws: the whole board, cards where they sit. Items
-     keep their stored positions, so the PNG matches what is on screen. */
-  const exportPayload = () => ({
-    locker: {
-      name: locker?.name || "Locker",
-      brand: locker?.brand || "",
-      channels: CHANNELS.filter((c) => locker?.channels?.[c.id]),
-      items: (locker?.items || []).map((i) => ({
-        id: i.id, kind: i.kind, url: i.url, name: i.name, text: i.text,
-        ratio: i.ratio, x: i.x, y: i.y, w: i.w, h: i.h,
-        // the renderer cannot read a file name, so hand it the result
-        ...(i.kind === "file" ? { fileKind: fileKind(i.name), fileSize: fileSize(i.size) } : {}),
-        // a link card's picture, which the renderer fetches like any other
-        ...(i.kind === "link" ? { preview: i.preview || "" } : {}),
-      })),
-    },
-    stamp: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
-    /* Only when sharing is on. A link to a board whose sharing is off would
-       just give whoever opened it the "not available" page. */
-    shareUrl: locker?.share?.enabled && typeof window !== "undefined"
-      ? `${window.location.origin}/public/locker/${locker.share.token}`
-      : "",
-  });
+     keep their stored positions, so the PNG matches what is on screen.
+
+     A picture cannot hold a moving video, and the renderer has no way to
+     decode one, which is why every video came out as a grey VIDEO box. So a
+     still is taken from each video here, in the browser that already has it,
+     and sent as the card's picture. */
+  const exportPayload = async () => {
+    const items = locker?.items || [];
+
+    const posters = new Map();
+    await Promise.all(items
+      .filter((i) => i.kind === "video" && i.url)
+      .map(async (i) => {
+        const poster = await posterFrom(i.url);
+        if (poster) posters.set(i.id, poster);
+      }));
+
+    return {
+      locker: {
+        name: locker?.name || "Locker",
+        brand: locker?.brand || "",
+        channels: CHANNELS.filter((c) => locker?.channels?.[c.id]),
+        items: items.map((i) => {
+          const poster = posters.get(i.id);
+          return {
+            id: i.id,
+            /* The still is handed over as the card's own picture, so it is
+               drawn the same way an uploaded image is. A video whose frame
+               could not be read stays a video and keeps the plain label. */
+            kind: poster ? "image" : i.kind,
+            url: poster || i.url,
+            name: i.name, text: i.text,
+            ratio: i.ratio, x: i.x, y: i.y, w: i.w, h: i.h,
+            // the renderer cannot read a file name, so hand it the result
+            ...(i.kind === "file" ? { fileKind: fileKind(i.name), fileSize: fileSize(i.size) } : {}),
+            // a link card's picture, which the renderer fetches like any other
+            ...(i.kind === "link" ? { preview: i.preview || "" } : {}),
+          };
+        }),
+      },
+      stamp: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
+      /* Only when sharing is on. A link to a board whose sharing is off would
+         just give whoever opened it the "not available" page. */
+      shareUrl: locker?.share?.enabled && typeof window !== "undefined"
+        ? `${window.location.origin}/public/locker/${locker.share.token}`
+        : "",
+    };
+  };
 
   const exportPng = async () => {
     if (!locker?.items?.length) { setError("Nothing on this board to export yet."); return; }
     setBusy(true);
     setError("");
     try {
+      // reading a frame out of each video happens first, so await the payload
+      const payload = await exportPayload();
       const res = await fetch("/api/locker-image", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(exportPayload()),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error("Unable to render that board.");
       const url = URL.createObjectURL(await res.blob());
@@ -455,13 +591,19 @@ export default function Lockers({ deptView }) {
     }
   };
 
-  const sendToLark = () => {
+  const sendToLark = async () => {
     if (!locker?.items?.length) { setError("Nothing on this board to send yet."); return; }
-    openLarkSend("/api/lark/locker-image", exportPayload(), {
-      label: locker.share?.enabled
-        ? `${locker.name || "this locker"}, with its public link`
-        : (locker.name || "this locker"),
-    });
+    setBusy(true);
+    try {
+      const payload = await exportPayload();
+      openLarkSend("/api/lark/locker-image", payload, {
+        label: locker.share?.enabled
+          ? `${locker.name || "this locker"}, with its public link`
+          : (locker.name || "this locker"),
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const newLocker = async () => {
