@@ -1380,7 +1380,10 @@ function TaskModal({ modal, members, setForm, patchForm, onClose, onSave, onAuto
         <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 shrink-0 flex-wrap" style={{ background: "var(--card)", borderTop: "1px solid var(--border)" }}>
           {modal.mode === "edit" ? (
             <div className="flex items-center gap-1">
-              <button disabled={saving} onClick={onDelete} className="tp-ib inline-flex items-center gap-1.5 text-sm px-2.5 py-1.5 rounded-lg disabled:opacity-50" style={{ color: "#E5536E" }}><Trash2 size={16} /> Delete</button>
+              {/* Deleting is no longer final: it goes to the trash on the Archive page. */}
+              <button disabled={saving} onClick={onDelete} title="Moves to the trash, where it can be put back for 30 days"
+                className="tp-ib inline-flex items-center gap-1.5 text-sm px-2.5 py-1.5 rounded-lg disabled:opacity-50"
+                style={{ color: "#E5536E" }}><Trash2 size={16} /> Delete</button>
               <button disabled={saving} onClick={() => onArchive(!f.archived)} className="tp-ib inline-flex items-center gap-1.5 text-sm px-2.5 py-1.5 rounded-lg disabled:opacity-50" style={{ color: "var(--text-2)" }}><Archive size={16} /> {f.archived ? "Unarchive" : "Archive"}</button>
             </div>
           ) : <span />}
