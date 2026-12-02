@@ -1,6 +1,7 @@
 import "server-only";
 
-import { departmentForMember } from "./department-store";
+import { departmentForMember, readDepartmentsState } from "./department-store";
+import { readMembersState } from "./member-store";
 
 /* Per-department views for tasks and projects.
 
@@ -32,9 +33,59 @@ export async function viewerScope(member, request) {
 
 const departmentOf = (row, fallback = "sdc") => String(row?.department || fallback).trim() || fallback;
 
-export function filterTasks(tasks, scope) {
+const refKey = (ref) => String(ref || "").trim().toLowerCase();
+
+/* Which department each member belongs to, keyed by every reference a row can
+   hold: the member id and the legacy initials. A member's stored department may
+   be an id or a name, so it is resolved against the department list the same
+   way resolveMemberDepartment does for a single member. */
+export async function memberDepartmentMap() {
+  const [{ state: memberState }, { state: departmentState }] = await Promise.all([
+    readMembersState(),
+    readDepartmentsState(),
+  ]);
+  const departments = Array.isArray(departmentState?.departments) ? departmentState.departments : [];
+  const resolve = (stored) => {
+    const value = String(stored || "").trim();
+    if (!value) return departments[0]?.id || "sdc";
+    const byId = departments.find((d) => d.id === value);
+    if (byId) return byId.id;
+    const byName = departments.find((d) => String(d.name || "").toLowerCase() === value.toLowerCase());
+    if (byName) return byName.id;
+    // Unknown id: keep it rather than letting the member inherit another department.
+    return value;
+  };
+
+  const map = new Map();
+  for (const member of (Array.isArray(memberState?.members) ? memberState.members : [])) {
+    const departmentId = resolve(member?.department);
+    for (const ref of [member?.id, member?.i]) {
+      const key = refKey(ref);
+      if (key) map.set(key, departmentId);
+    }
+  }
+  return map;
+}
+
+/* A task belongs to the department it was created in, but anyone assigned to it
+   should find it in their own department's view as well. So a task crosses into
+   a second department as soon as someone from that department is an assignee.
+   Pass memberDepartments to enable that; without it only the owning department
+   matches, which is what the diagnostics route wants. */
+export function filterTasks(tasks, scope, memberDepartments) {
   if (!scope.filterId) return tasks;
-  return tasks.filter((task) => departmentOf(task) === scope.filterId);
+  return tasks.filter((task) => {
+    if (departmentOf(task) === scope.filterId) return true;
+    if (!memberDepartments) return false;
+    const assignees = Array.isArray(task?.assignees) ? task.assignees : [];
+    return assignees.some((ref) => memberDepartments.get(refKey(ref)) === scope.filterId);
+  });
+}
+
+// The same filter, resolving the member list itself. Use this from route handlers.
+export async function filterTasksForScope(tasks, scope) {
+  if (!scope.filterId) return tasks;
+  return filterTasks(tasks, scope, await memberDepartmentMap());
 }
 
 // Calendar events carry a department the same way tasks do.
