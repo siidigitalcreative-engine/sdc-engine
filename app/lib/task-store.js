@@ -96,6 +96,10 @@ function normalizeTask(task = {}) {
     tags: [...new Set(Array.isArray(task.tags) ? task.tags.map((tag) => String(tag).trim()).filter(Boolean) : [])],
     attachments: cleanAttachments(task.attachments),
     subtasks: cleanSubtasks(task.subtasks),
+    /* When the task was first made, kept for reference only. Tasks that
+       existed before this was recorded simply have none, rather than being
+       stamped with a date that would not be true. */
+    ...(Number(task.createdAt) > 0 ? { createdAt: Number(task.createdAt) } : {}),
     ...(progress == null ? {} : { progress }),
     ...(task.larkRecordId ? { larkRecordId: String(task.larkRecordId) } : {}),
     ...(task.doneAt ? { doneAt: Number(task.doneAt) } : {}),
@@ -225,7 +229,8 @@ function validDoneAt(value) {
 }
 
 export function createTask(data = {}) {
-  const task = { ...data, id: `task-${randomUUID()}` };
+  // Stamped once, here, so it records when the task was actually made.
+  const task = { ...data, id: `task-${randomUUID()}`, createdAt: Date.now() };
   const chosen = validDoneAt(task.doneAt);
   if (task.status === "done") task.doneAt = chosen ?? Date.now();
   else delete task.doneAt;
@@ -234,7 +239,8 @@ export function createTask(data = {}) {
 
 export function updateTask(existing, data = {}) {
   if (!existing) throw new Error("Task not found.");
-  const merged = { ...existing, ...data, id: existing.id };
+  // The creation date is a record, not something an edit may rewrite.
+  const merged = { ...existing, ...data, id: existing.id, createdAt: existing.createdAt };
   const wasDone = existing.status === "done";
   const isDone = merged.status === "done";
   const chosen = validDoneAt(data.doneAt);              // a date set by hand wins
