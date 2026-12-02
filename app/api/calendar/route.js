@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedMember } from "../../lib/auth-token";
-import { viewerScope } from "../../lib/scope";
-import { readMembersState } from "../../lib/member-store";
+import { memberDepartmentMap, viewerScope } from "../../lib/scope";
 import {
   createCalendarEvent,
   mutateCalendar,
@@ -27,15 +26,11 @@ async function eventsForDepartment(events, scope) {
   // Admins viewing all departments keep the original all-events behavior.
   if (!scope.filterId) return events;
 
-  // Events belong to their creator's department, but invited members should
-  // also see the event in their own department's calendar.
-  const { state } = await readMembersState();
-  const memberDepartments = new Map();
-  for (const member of state.members) {
-    const departmentId = String(member.department || "sdc").trim() || "sdc";
-    memberDepartments.set(String(member.id).trim().toLowerCase(), departmentId);
-    if (member.i) memberDepartments.set(String(member.i).trim().toLowerCase(), departmentId);
-  }
+  /* Events belong to their creator's department, but invited members should
+     also see the event in their own department's calendar. The shared map
+     resolves a member whose department is stored as a name rather than an id,
+     which a local lookup used to miss. */
+  const memberDepartments = await memberDepartmentMap();
 
   return events.filter((event) => {
     if ((event.department || "sdc") === scope.filterId) return true;
