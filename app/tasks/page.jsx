@@ -330,14 +330,15 @@ function TasksPageInner() {
 
     setArchivingDone(true);
     try {
-      const response = await fetch("/api/tasks/archive-done", { method: "POST" });
+      // Say which department view is open, so only its Done column is swept.
+      const response = await fetch(`/api/tasks/archive-done${deptView && deptView !== "all" ? `?department=${encodeURIComponent(deptView)}` : ""}`, { method: "POST" });
       await applyTaskResponse(response, "Unable to archive the completed tasks.");
     } catch (e) {
       setTaskError(e.message || "Unable to archive the completed tasks.");
     } finally {
       setArchivingDone(false);
     }
-  }, [archivingDone, tasks, applyTaskResponse]);
+  }, [archivingDone, tasks, applyTaskResponse, deptView]);
 
   // Archived tasks live on their own page (/archive) and never show on the board.
   const visibleTasks = useMemo(() => tasks.filter((t) => !t.archived), [tasks]);
