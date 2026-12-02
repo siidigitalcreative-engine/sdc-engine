@@ -119,6 +119,14 @@ function normalizeTask(task = {}) {
     // When the task was made, kept for reference only.
     ...(createdAt ? { createdAt } : {}),
     ...(createdApprox ? { createdAtApprox: true } : {}),
+
+    /* In the trash rather than gone. Deleting puts a task here so it can be
+       put back; emptying the trash is what actually removes it. */
+    ...(task.deleted ? {
+      deleted: true,
+      deletedAt: Number(task.deletedAt) > 0 ? Number(task.deletedAt) : Date.now(),
+      deletedBy: String(task.deletedBy || "").trim(),
+    } : {}),
     ...(progress == null ? {} : { progress }),
     ...(task.larkRecordId ? { larkRecordId: String(task.larkRecordId) } : {}),
     ...(task.doneAt ? { doneAt: Number(task.doneAt) } : {}),
@@ -180,6 +188,25 @@ function isEtagConflict(error) {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// How long a deleted task waits in the trash before it goes for good.
+export const TRASH_DAYS = 30;
+const TRASH_MS = TRASH_DAYS * 24 * 60 * 60 * 1000;
+
+export const trashExpiresAt = (task) =>
+  (Number(task?.deletedAt) > 0 ? Number(task.deletedAt) + TRASH_MS : 0);
+
+/* Anything that has sat in the trash past its time is removed on the next
+   write, so the store does not grow without end and nobody has to remember to
+   empty it. A task with no recorded date is kept rather than guessed at. */
+const dropExpiredTrash = (tasks) => {
+  const now = Date.now();
+  return tasks.filter((task) => {
+    if (!task?.deleted) return true;
+    const expires = trashExpiresAt(task);
+    return !expires || expires > now;
+  });
+};
+
 export async function mutateTasks(mutator, maxAttempts = 12) {
   let lastError;
 
@@ -194,7 +221,8 @@ export async function mutateTasks(mutator, maxAttempts = 12) {
     const nextState = {
       version: 1,
       updatedAt: new Date().toISOString(),
-      tasks: nextTasks.map(normalizeTask),
+      // The trash clears itself as the board is used, so it needs no schedule.
+      tasks: dropExpiredTrash(nextTasks.map(normalizeTask)),
     };
 
     try {
