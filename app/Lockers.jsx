@@ -7,7 +7,7 @@ import {
   Maximize2, Download, Check, CheckSquare, Send, ChevronDown, FileText, Link as LinkIcon, Eye, EyeOff,
 } from "lucide-react";
 import { useAuth } from "./auth";
-import { CHANNELS } from "./lib/locker-channels";
+import { CHANNELS, markOn, markHint } from "./lib/locker-channels";
 import { describeLink, defaultLinkName, linkLabel } from "./lib/locker-links";
 import { fileKind, fileSize } from "./lib/locker-files";
 import { useLarkSend } from "./LarkSend";
@@ -693,13 +693,13 @@ export default function Lockers({ deptView }) {
                           id: locker.id,
                           patch: { channels: { ...(locker.channels || {}), [channel.id]: !on } },
                         })}
-                        title={on ? `Uploaded on ${channel.name}` : `Mark as uploaded on ${channel.name}`}
+                        title={on ? markOn(channel) : markHint(channel)}
                         className="rounded-full pl-1.5 pr-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1"
                         style={on
                           ? { background: channel.soft, color: channel.color, border: "1px solid transparent" }
                           : { background: "transparent", color: "var(--faint)", border: "1px dashed var(--border)" }}>
                         <Check size={11} style={{ opacity: on ? 1 : 0.35 }} />
-                        {on ? `Uploaded on ${channel.name}` : channel.name}
+                        {on ? markOn(channel) : channel.name}
                       </button>
                     );
                   })}
