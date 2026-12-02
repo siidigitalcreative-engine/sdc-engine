@@ -31,6 +31,20 @@ const cleanDate = (value) => {
   return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : "";
 };
 
+/* Tasks made before a creation date was ever recorded do not have one. Both
+   the Tasks page and the Time Blocking page fill in the start date on the day
+   a task is written, so it stands in for those, and only when it is not in the
+   future: a start someone set ahead of time says nothing about when the task
+   was made. Anything derived this way is marked, so it is never presented as
+   an exact record. */
+const inferredCreatedAt = (task) => {
+  const start = cleanDate(task?.start);
+  if (!start) return 0;
+  const ms = Date.parse(`${start}T00:00:00Z`);
+  if (!Number.isFinite(ms) || ms > Date.now()) return 0;
+  return ms;
+};
+
 // A subtask carries its own status and due date. The done flag stays in step
 // with the status, because the cards, progress bars and the Monday archive all
 // read done, and two sources of truth would drift.
@@ -78,6 +92,12 @@ function normalizeTask(task = {}) {
   const statusRaw = String(task.status || "").trim();
   const status = /^[a-z0-9][a-z0-9_-]*$/i.test(statusRaw) ? statusRaw : "todo";
 
+  const recorded = Number(task.createdAt) > 0 ? Number(task.createdAt) : 0;
+  const inferred = recorded ? 0 : inferredCreatedAt(task);
+  const createdAt = recorded || inferred;
+  // Stays marked once derived, so an edit does not quietly promote it to exact.
+  const createdApprox = createdAt ? (inferred ? true : task.createdAtApprox === true) : false;
+
   return {
     id: String(task.id || `task-${randomUUID()}`),
     title: String(task.title || "Untitled task").trim() || "Untitled task",
@@ -96,10 +116,9 @@ function normalizeTask(task = {}) {
     tags: [...new Set(Array.isArray(task.tags) ? task.tags.map((tag) => String(tag).trim()).filter(Boolean) : [])],
     attachments: cleanAttachments(task.attachments),
     subtasks: cleanSubtasks(task.subtasks),
-    /* When the task was first made, kept for reference only. Tasks that
-       existed before this was recorded simply have none, rather than being
-       stamped with a date that would not be true. */
-    ...(Number(task.createdAt) > 0 ? { createdAt: Number(task.createdAt) } : {}),
+    // When the task was made, kept for reference only.
+    ...(createdAt ? { createdAt } : {}),
+    ...(createdApprox ? { createdAtApprox: true } : {}),
     ...(progress == null ? {} : { progress }),
     ...(task.larkRecordId ? { larkRecordId: String(task.larkRecordId) } : {}),
     ...(task.doneAt ? { doneAt: Number(task.doneAt) } : {}),
@@ -230,7 +249,7 @@ function validDoneAt(value) {
 
 export function createTask(data = {}) {
   // Stamped once, here, so it records when the task was actually made.
-  const task = { ...data, id: `task-${randomUUID()}`, createdAt: Date.now() };
+  const task = { ...data, id: `task-${randomUUID()}`, createdAt: Date.now(), createdAtApprox: false };
   const chosen = validDoneAt(task.doneAt);
   if (task.status === "done") task.doneAt = chosen ?? Date.now();
   else delete task.doneAt;
@@ -240,7 +259,8 @@ export function createTask(data = {}) {
 export function updateTask(existing, data = {}) {
   if (!existing) throw new Error("Task not found.");
   // The creation date is a record, not something an edit may rewrite.
-  const merged = { ...existing, ...data, id: existing.id, createdAt: existing.createdAt };
+  const merged = { ...existing, ...data, id: existing.id,
+    createdAt: existing.createdAt, createdAtApprox: existing.createdAtApprox };
   const wasDone = existing.status === "done";
   const isDone = merged.status === "done";
   const chosen = validDoneAt(data.doneAt);              // a date set by hand wins
