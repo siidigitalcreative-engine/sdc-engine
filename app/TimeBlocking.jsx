@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Download, Send, Trash2, X, Plus, Globe2, Copy, ExternalLink } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Download, Send, Trash2, X, Plus, Globe2, Copy, ExternalLink } from "lucide-react";
 import { useAuth } from "./auth";
 import { useLarkSend } from "./LarkSend";
 
@@ -38,6 +38,14 @@ const elapsedMinutes = (blocks) => {
 
   return merged.reduce((total, [start, end]) => total + workingMinutes(start, end), 0);
 };
+
+// Used only until the Tasks page's own statuses have loaded.
+const DEFAULT_TASK_STATUSES = [
+  { id: "todo", name: "To Do" },
+  { id: "inprogress", name: "In Progress" },
+  { id: "inreview", name: "In Review" },
+  { id: "done", name: "Done" },
+];
 
 const PROJECT_COLORS = ["#3E8ED0", "#7C5CD8", "#3FA37A", "#E0A93C", "#F0784B", "#E5536E", "#2E9B8F", "#8E8A96"];
 const hash = (s) => { let h = 0; for (let i = 0; i < String(s).length; i++) h = (h * 31 + String(s).charCodeAt(i)) >>> 0; return h; };
@@ -313,6 +321,18 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
     return (myId && assignees.includes(myId)) || (myInitials && assignees.includes(myInitials));
   }), [tasks, myId, myInitials]);
 
+  /* A task made here is work being logged on the timeline, so it opens as Done
+     rather than To Do. The id is looked up rather than hard-coded, so a team
+     that renamed or replaced the default statuses still gets the right one. */
+  const newTaskStatus = useMemo(() => {
+    const list = statusList.length ? statusList : DEFAULT_TASK_STATUSES;
+    const byId = list.find((s) => String(s.id).trim().toLowerCase() === "done");
+    if (byId) return byId.id;
+    const byName = list.find((s) => String(s.name || "").trim().toLowerCase() === "done");
+    if (byName) return byName.id;
+    return list[list.length - 1]?.id || "done";
+  }, [statusList]);
+
   const taskStatusOptions = useMemo(() => {
     const options = [...statusList];
     const seen = new Set(options.map((s) => String(s.id)));
@@ -457,7 +477,8 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
     setDialog({
       mode: "add", sourceId: candidate ? `${candidate.kind}:${candidate.id}` : "custom",
       title: candidate?.title || "", project: candidate?.project || "",
-      taskDescription: "", taskStatus: "todo", taskPriority: "medium", createdTask: null,
+      taskDescription: "", taskStatus: newTaskStatus, taskPriority: "medium", createdTask: null,
+      taskSubtasks: [], subtaskDraft: "",
       start, end: Math.min(DAY_END, start + Math.max(SLOT, candidate?.est || 60)), note: "",
       members: assigneeIds(candidate?.kind, candidate?.id),
     });
@@ -487,13 +508,26 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
     setDialog({
       mode: "add", sourceId: "new-subtask", parentTaskId: parent.id,
       title: "", project: parent.project || "",
-      taskDescription: "", taskStatus: "todo", taskPriority: "medium", createdTask: null,
+      taskDescription: "", taskStatus: newTaskStatus, taskPriority: "medium", createdTask: null,
+      taskSubtasks: [], subtaskDraft: "",
       start: at, end: Math.min(DAY_END, at + 60), note: "",
     });
   };
 
   // Any edit to the dialog clears a previous complaint.
   const patchDialog2 = (fn) => { setShowInvalid(false); setDialog(fn); };
+
+  // Adds the typed subtask to the new task's checklist and clears the box.
+  const addDialogSubtask = () => patchDialog2((d) => {
+    const title = String(d?.subtaskDraft || "").trim();
+    if (!title) return d;
+    return {
+      ...d,
+      subtaskDraft: "",
+      taskSubtasks: [...(d.taskSubtasks || []),
+        { id: `st-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, title, done: false }],
+    };
+  });
 
   const openNewTask = (start) => {
     if (!editable) return;
@@ -505,7 +539,8 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
       // if a project is selected in the panel, start with it
       project: picked?.kind === "project" ? picked.title : "",
       newProject: false,
-      taskDescription: "", taskStatus: "todo", taskPriority: "medium", createdTask: null,
+      taskDescription: "", taskStatus: newTaskStatus, taskPriority: "medium", createdTask: null,
+      taskSubtasks: [], subtaskDraft: "",
       start: at, end: Math.min(DAY_END, at + 60), note: "",
     });
   };
@@ -664,9 +699,13 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ data: {
               title: dialog.title.trim(), project: dialog.project.trim() || "Daily Tasks",
-              desc: dialog.taskDescription || "", status: dialog.taskStatus || "todo",
+              desc: dialog.taskDescription || "", status: dialog.taskStatus || newTaskStatus,
               priority: dialog.taskPriority || "medium", assignees: [me],
-              start: key, due: "", time: "", tags: [], attachments: [], subtasks: [],
+              start: key, due: "", time: "", tags: [], attachments: [],
+              // the checklist typed into this dialog, in the order it was entered
+              subtasks: (dialog.taskSubtasks || [])
+                .map((s) => ({ title: String(s.title || "").trim(), done: !!s.done }))
+                .filter((s) => s.title),
             } }),
           });
           const result = await response.json();
@@ -1283,10 +1322,14 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
                     <div className="relative">
                       <select className="appearance-none w-full rounded-xl pl-3 pr-9 py-2 text-sm border"
                         style={{ background: "var(--col)", color: "var(--text)", borderColor: "var(--border)" }}
-                        value={dialog.taskStatus || "todo"} onChange={e => patchDialog2(d => ({ ...d, taskStatus: e.target.value }))}
+                        value={(statusList.length ? statusList : DEFAULT_TASK_STATUSES).some((x) => x.id === dialog.taskStatus)
+                          ? dialog.taskStatus : newTaskStatus}
+                        onChange={e => patchDialog2(d => ({ ...d, taskStatus: e.target.value }))}
                         disabled={!!dialog.createdTask}>
-                        <option value="todo">To Do</option><option value="inprogress">In Progress</option>
-                        <option value="inreview">In Review</option><option value="done">Done</option>
+                        {/* the team's own statuses, so a renamed or added one is offered here too */}
+                        {(statusList.length ? statusList : DEFAULT_TASK_STATUSES).map((x) => (
+                          <option key={x.id} value={x.id}>{x.name}</option>
+                        ))}
                       </select>
                       <ChevronDown size={16} className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: "var(--text-2)" }}/>
                     </div>
@@ -1303,6 +1346,61 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
                       <ChevronDown size={16} className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: "var(--text-2)" }}/>
                     </div>
                   </label>
+                </div>
+                {/* The same checklist the Tasks page offers, so a task started
+                    here does not have to be reopened just to break it down. */}
+                <div className="block text-xs space-y-1" style={{ color: "var(--text-2)" }}>
+                  <span>
+                    Subtasks
+                    {(dialog.taskSubtasks || []).length
+                      ? ` · ${(dialog.taskSubtasks || []).filter((s) => s.done).length}/${(dialog.taskSubtasks || []).length}`
+                      : ""}
+                  </span>
+                  {(dialog.taskSubtasks || []).length > 0 && (
+                    <div className="space-y-1 mb-1.5">
+                      {(dialog.taskSubtasks || []).map((s) => (
+                        <div key={s.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm"
+                          style={{ background: "var(--col)" }}>
+                          <button type="button" aria-label={s.done ? "Mark not done" : "Mark done"}
+                            disabled={!!dialog.createdTask}
+                            onClick={() => patchDialog2(d => ({ ...d, taskSubtasks: (d.taskSubtasks || []).map(x =>
+                              x.id === s.id ? { ...x, done: !x.done } : x) }))}
+                            className="shrink-0 flex items-center justify-center rounded"
+                            style={{ width: 16, height: 16, border: `1.5px solid ${s.done ? "#3FA37A" : "var(--border)"}`,
+                              background: s.done ? "#3FA37A" : "transparent", color: "#fff" }}>
+                            {s.done ? <Check size={11} /> : null}
+                          </button>
+                          <input value={s.title} maxLength={200} placeholder="Subtask"
+                            disabled={!!dialog.createdTask}
+                            onChange={(e) => patchDialog2(d => ({ ...d, taskSubtasks: (d.taskSubtasks || []).map(x =>
+                              x.id === s.id ? { ...x, title: e.target.value } : x) }))}
+                            className="flex-1 min-w-0 bg-transparent outline-none"
+                            style={{ color: s.done ? "var(--faint)" : "var(--text)",
+                              textDecoration: s.done ? "line-through" : "none" }} />
+                          <button type="button" aria-label="Remove subtask"
+                            disabled={!!dialog.createdTask}
+                            onClick={() => patchDialog2(d => ({ ...d, taskSubtasks: (d.taskSubtasks || []).filter(x => x.id !== s.id) }))}
+                            className="shrink-0" style={{ color: "var(--faint)" }}>
+                            <X size={13} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex gap-1.5">
+                    <input value={dialog.subtaskDraft || ""} placeholder="Add a subtask…" maxLength={200}
+                      disabled={!!dialog.createdTask}
+                      onChange={(e) => patchDialog2(d => ({ ...d, subtaskDraft: e.target.value }))}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addDialogSubtask(); } }}
+                      className="flex-1 min-w-0 rounded-xl px-3 py-2 text-sm border"
+                      style={{ background: "var(--col)", color: "var(--text)", borderColor: "var(--border)" }} />
+                    <button type="button" onClick={addDialogSubtask}
+                      disabled={!!dialog.createdTask || !(dialog.subtaskDraft || "").trim()}
+                      className="rounded-xl flex items-center justify-center shrink-0 disabled:opacity-50"
+                      style={{ width: 38, border: "1px solid var(--border)", color: "var(--text-2)" }}>
+                      <Plus size={16} />
+                    </button>
+                  </div>
                 </div>
                 {dialog.createdTask && <p className="text-xs" style={{ color: "#3FA37A" }}>
                   New task saved. Complete the time block to link it; retrying will not create another task.
