@@ -129,12 +129,23 @@ function TeamCalendarInner() {
     const match = departments.find(d => d.id === assigned || d.name?.toLowerCase() === assigned.toLowerCase());
     return match?.id || (assigned === department?.name ? department.id : assigned);
   }, [assignedDepartment, departments, department]);
+  useEffect(() => { deptViewRef.current = deptView; }, [deptView]);
   useEffect(() => {
     if (deptTouchedRef.current || !ownDepartmentId || deptView === ownDepartmentId) return;
     calendarEtagRef.current = null;
+    deptViewRef.current = ownDepartmentId;
     setDeptView(ownDepartmentId);
   }, [ownDepartmentId, deptView]);
-  const changeDeptView = (next) => { deptTouchedRef.current = true; calendarEtagRef.current = null; setDeptView(next); };
+  const changeDeptView = (next) => {
+    if (next === deptView) return;
+    deptTouchedRef.current = true;
+    calendarEtagRef.current = null;
+    deptViewRef.current = next;
+    // Drop the previous department's events at once rather than leaving them on
+    // the grid until the new read lands.
+    setEvents([]);
+    setDeptView(next);
+  };
   const [view, setView] = useState(() => pathname === "/calendar/timeblock" ? "blocking" : "month");
   useEffect(() => {
     if (pathname === "/calendar/timeblock") setView("blocking");
@@ -198,6 +209,10 @@ function TeamCalendarInner() {
 
   const calendarEtagRef = useRef(null);
   const loadingCalendarRef = useRef(false);
+  // Each read is stamped with the department it was started for and a sequence
+  // number, so a reply for a view the page has already left is discarded.
+  const calendarSeqRef = useRef(0);
+  const deptViewRef = useRef("");
   const [calendars, setCalendars] = useState(SEED_CALENDARS);
   const [query, setQuery] = useState("");
   const [modal, setModal] = useState(null);
@@ -214,27 +229,36 @@ function TeamCalendarInner() {
   ), []);
 
   const loadCalendar = useCallback(async ({ force = false } = {}) => {
-    if (!deptView || loadingCalendarRef.current) return;
+    if (!deptView) return;
+    // A background poll steps aside while another read runs, but a forced read
+    // (a department switch, a write, a tab regaining focus) must not be dropped:
+    // the in-flight one belongs to the view the page just left.
+    if (loadingCalendarRef.current && !force) return;
+    const seq = ++calendarSeqRef.current;
+    const deptAtStart = deptView;
     loadingCalendarRef.current = true;
     try {
       const headers = {};
       if (!force && calendarEtagRef.current) headers["If-None-Match"] = calendarEtagRef.current;
-      const response = await fetch(`/api/calendar${deptView && deptView !== "all" ? `?department=${encodeURIComponent(deptView)}` : ""}`,
+      const response = await fetch(`/api/calendar${deptAtStart && deptAtStart !== "all" ? `?department=${encodeURIComponent(deptAtStart)}` : ""}`,
         { headers, cache: "no-store" });
+      if (seq !== calendarSeqRef.current || deptAtStart !== deptViewRef.current) return;
       if (response.status === 304) return;
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.error || "Unable to load calendar events.");
       }
       const body = await response.json();
+      if (seq !== calendarSeqRef.current || deptAtStart !== deptViewRef.current) return;
       const etag = response.headers.get("etag");
       if (etag) calendarEtagRef.current = etag;
       setEvents(hydrateEvents(Array.isArray(body.events) ? body.events : []));
       setCalendarError("");
     } catch (error) {
+      if (seq !== calendarSeqRef.current || deptAtStart !== deptViewRef.current) return;
       setCalendarError(error.message || "Unable to load calendar events.");
     } finally {
-      loadingCalendarRef.current = false;
+      if (seq === calendarSeqRef.current) loadingCalendarRef.current = false;
     }
   }, [hydrateEvents, deptView]);
 
