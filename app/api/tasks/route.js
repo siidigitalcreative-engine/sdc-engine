@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { filterTasks, viewerScope } from "../../lib/scope";
+import { filterTasksForScope, viewerScope } from "../../lib/scope";
 import { getAuthenticatedMember } from "../../lib/auth-token";
 import {
   createTask,
@@ -43,7 +43,7 @@ export async function GET(request) {
 
     // Only this member's department, unless they are in an admin department.
     const scope = await viewerScope(actor, request);
-    return json({ tasks: filterTasks(result.state.tasks, scope), scope: { departmentId: scope.departmentId, isAdmin: scope.isAdmin } }, 200, result.etag);
+    return json({ tasks: await filterTasksForScope(result.state.tasks, scope), scope: { departmentId: scope.departmentId, isAdmin: scope.isAdmin } }, 200, result.etag);
   } catch (error) {
     console.error("GET /api/tasks", error);
     // The detail goes in the body so a failure can be read from the browser
@@ -76,7 +76,7 @@ export async function POST(request) {
       catch (e) { console.error("Lark Base create sync failed", e); }
     }
     const result = await mutateTasks((tasks) => [...tasks, task]);
-    return json({ tasks: filterTasks(result.state.tasks, scope), task }, 201, result.etag);
+    return json({ tasks: await filterTasksForScope(result.state.tasks, scope), task }, 201, result.etag);
   } catch (error) {
     console.error("POST /api/tasks", error);
     return json({ error: error.message || "Unable to create task." }, 400);
@@ -120,7 +120,7 @@ export async function PATCH(request) {
       } catch (e) { console.error("Lark Base update sync failed", e); }
     }
 
-    return json({ tasks: filterTasks(result.state.tasks, patchScope), task: updated }, 200, result.etag);
+    return json({ tasks: await filterTasksForScope(result.state.tasks, patchScope), task: updated }, 200, result.etag);
   } catch (error) {
     console.error("PATCH /api/tasks", error);
     return json({ error: error.message || "Unable to update task." }, 400);
@@ -151,7 +151,7 @@ export async function DELETE(request) {
 
     // Only this member's department, unless they are in an admin department.
     const scope = await viewerScope(actor, request);
-    return json({ tasks: filterTasks(result.state.tasks, scope), scope: { departmentId: scope.departmentId, isAdmin: scope.isAdmin } }, 200, result.etag);
+    return json({ tasks: await filterTasksForScope(result.state.tasks, scope), scope: { departmentId: scope.departmentId, isAdmin: scope.isAdmin } }, 200, result.etag);
   } catch (error) {
     console.error("DELETE /api/tasks", error);
     return json({ error: error.message || "Unable to delete task." }, 400);
