@@ -39,6 +39,9 @@ const elapsedMinutes = (blocks) => {
   return merged.reduce((total, [start, end]) => total + workingMinutes(start, end), 0);
 };
 
+// How long each subtask gets on the timeline when a new task is broken into steps.
+const SUBTASK_BLOCK_MINUTES = 60;
+
 // Used only until the Tasks page's own statuses have loaded.
 const DEFAULT_TASK_STATUSES = [
   { id: "todo", name: "To Do" },
@@ -728,11 +731,53 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
         }
         setBusy(false);
       }
-      ok = await send("POST", { block: {
-        kind: "task", refId: created.id, title: created.title,
-        parentTitle: "", project: created.project,
-        color: colorFor(created.project), start, end, note: dialog.note || "",
-      }, members: dialog.members || [] });
+      /* A task broken into steps is blocked step by step: each subtask gets its
+         own hour on the timeline, one after another from the start time, and
+         the parent itself is not blocked. Without subtasks the task is blocked
+         as before, for the times given. */
+      const subs = (Array.isArray(created.subtasks) ? created.subtasks : [])
+        .filter((s) => s && s.id && String(s.title || "").trim());
+
+      if (subs.length) {
+        const DAY_LIMIT = 24 * 60;
+        // ids blocked on an earlier attempt, so a retry does not place them twice
+        const already = new Set(dialog.blockedSubIds || []);
+        const done = [...already];
+        const noRoom = [];
+        let cursor = start;
+        ok = { ok: true };
+
+        for (const sub of subs) {
+          if (already.has(sub.id)) { cursor = Math.min(DAY_LIMIT, cursor + SUBTASK_BLOCK_MINUTES); continue; }
+          if (cursor >= DAY_LIMIT) { noRoom.push(sub.title); continue; }
+
+          const blockEnd = Math.min(DAY_LIMIT, cursor + SUBTASK_BLOCK_MINUTES);
+          ok = await send("POST", { block: {
+            kind: "subtask", refId: sub.id, title: sub.title,
+            parentTitle: created.title, project: created.project,
+            color: colorFor(created.project), start: cursor, end: blockEnd,
+            note: dialog.note || "",
+          }, members: dialog.members || [] });
+
+          if (!ok?.ok) {
+            // keep what did land, so a retry picks up where this stopped
+            setDialog((d) => (d ? { ...d, blockedSubIds: done } : d));
+            break;
+          }
+          done.push(sub.id);
+          cursor = blockEnd;
+        }
+
+        if (ok?.ok && noRoom.length) {
+          setError(`${noRoom.length} subtask${noRoom.length === 1 ? "" : "s"} did not fit before midnight: ${noRoom.join(", ")}. Block ${noRoom.length === 1 ? "it" : "them"} on another day.`);
+        }
+      } else {
+        ok = await send("POST", { block: {
+          kind: "task", refId: created.id, title: created.title,
+          parentTitle: "", project: created.project,
+          color: colorFor(created.project), start, end, note: dialog.note || "",
+        }, members: dialog.members || [] });
+      }
     } else if (dialog.sourceId === "new-subtask") {
       // Append to the parent task's checklist through the Tasks API, then block
       // the new subtask. The created subtask is remembered so a failed block
@@ -1428,9 +1473,18 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
                     });
                   }}/>
               </label>)}
-              <p className="col-span-2 text-[11px] -mt-1" style={{ color: "var(--faint)" }}>
-                Any time of day. The board shows {clock(DAY_START)} to {clock(DAY_END)} and stretches to fit anything outside it.
-              </p>
+              {/* With a checklist the end time does not apply, so say so rather
+                  than leaving a field that quietly does nothing. */}
+              {dialog.mode === "add" && dialog.sourceId === "new-task" && (dialog.taskSubtasks || []).length > 0 ? (
+                <p className="col-span-2 text-[11px] -mt-1" style={{ color: "var(--text-2)" }}>
+                  {(dialog.taskSubtasks || []).length} one-hour blocks go on the timeline from {clock(Number(dialog.start))},
+                  one per subtask, back to back. The task itself is not blocked, so the end time above is not used.
+                </p>
+              ) : (
+                <p className="col-span-2 text-[11px] -mt-1" style={{ color: "var(--faint)" }}>
+                  Any time of day. The board shows {clock(DAY_START)} to {clock(DAY_END)} and stretches to fit anything outside it.
+                </p>
+              )}
             </div>
             {members.length > 1 && (
               <div className="text-xs space-y-1" style={{ color: "var(--text-2)" }}>
