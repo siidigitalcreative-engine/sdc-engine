@@ -51,6 +51,25 @@ const pad = (n) => String(n).padStart(2, "0");
 const toDateInput = (d) => d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : "";
 const fromDateInput = (s) => { if (!s) return null; const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
 const fmtDate = (d) => d ? d.toLocaleDateString("default", { month: "short", day: "numeric" }) : "—";
+/* The day a task was made, for reference. Tasks created before this was
+   recorded have no date, and show nothing rather than a guess. */
+const fmtCreated = (value) => {
+  const ms = Number(value);
+  if (!(ms > 0)) return "";
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "";
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString("default", sameYear
+    ? { month: "short", day: "numeric" }
+    : { month: "short", day: "numeric", year: "numeric" });
+};
+const fmtCreatedLong = (value) => {
+  const ms = Number(value);
+  if (!(ms > 0)) return "";
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("default", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+};
 const isOverdue = (t) => t.due && t.status !== "done" && startOfDay(t.due) < startOfDay(new Date());
 const formatBytes = (b) => { if (!b) return "0 KB"; const kb = b / 1024; return kb < 1024 ? `${Math.round(kb)} KB` : `${(kb / 1024).toFixed(1)} MB`; };
 const progressFor = (t) => t.progress != null ? t.progress : ({ todo: 0, inprogress: 45, inreview: 85, done: 100 }[t.status] || 0);
@@ -723,6 +742,11 @@ function TasksPageInner() {
                           <td className="px-4 py-3">
                             <div className="font-medium" style={{ color: "var(--text)" }}>{t.title}</div>
                             {t.attachments.length > 0 && <div className="flex items-center gap-1 text-xs mt-0.5" style={{ color: "var(--muted)" }}><Paperclip size={11} />{t.attachments.length}</div>}
+                            {fmtCreated(t.createdAt) && (
+                              <div className="text-[11px] mt-0.5" style={{ color: "var(--faint)" }} title={fmtCreatedLong(t.createdAt)}>
+                                Created {fmtCreated(t.createdAt)}
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-3" style={{ color: "var(--text-2)" }}>{t.project}</td>
                           <td className="px-4 py-3"><AttendeeStack list={t.assignees} memberByRef={memberByRef} ring="var(--card)" size={22} /></td>
@@ -781,6 +805,7 @@ function TaskCard({ t, memberByRef, onClick, onDragStart, onDragEnd, dragging, o
   const p = priorityOf(t.priority), s = statusOf(t.status), prog = progressFor(t), od = isOverdue(t);
   const subs = Array.isArray(t.subtasks) ? t.subtasks : [];
   const subDone = subs.filter((x) => x.done).length;
+  const created = fmtCreated(t.createdAt);
   return (
     <div draggable onDragStart={onDragStart} onDragEnd={onDragEnd} onClick={onClick}
       className="tp-card rounded-2xl p-3 cursor-pointer" style={{ background: "var(--card)", border: "1px solid var(--border)", opacity: dragging ? 0.4 : 1 }}>
@@ -822,6 +847,12 @@ function TaskCard({ t, memberByRef, onClick, onDragStart, onDragEnd, dragging, o
           <span className="flex items-center gap-1"><Clock size={12} />{fmtDate(t.due)}</span>
         </div>
       </div>
+      {/* Plain reference line: when this task was made. */}
+      {created && (
+        <div className="text-[11px] mt-1.5" style={{ color: "var(--faint)" }} title={fmtCreatedLong(t.createdAt)}>
+          Created {created}
+        </div>
+      )}
     </div>
   );
 }
@@ -1097,8 +1128,15 @@ function TaskModal({ modal, members, setForm, patchForm, onClose, onSave, onAuto
         }}
         onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 shrink-0" style={{ background: "var(--card)", borderBottom: "1px solid var(--border)" }}>
-          <h3 className="font-semibold" style={{ color: "var(--text)" }}>{modal.mode === "edit" ? "Edit task" : "New task"}</h3>
-          <button onClick={onClose} className="tp-ib h-8 w-8 flex items-center justify-center rounded-full" style={{ color: "var(--text-2)" }}><X size={18} /></button>
+          <div className="min-w-0">
+            <h3 className="font-semibold" style={{ color: "var(--text)" }}>{modal.mode === "edit" ? "Edit task" : "New task"}</h3>
+            {modal.mode === "edit" && fmtCreated(f.createdAt) && (
+              <p className="text-[11px] mt-0.5" style={{ color: "var(--faint)" }} title={fmtCreatedLong(f.createdAt)}>
+                Created {fmtCreated(f.createdAt)}
+              </p>
+            )}
+          </div>
+          <button onClick={onClose} className="tp-ib h-8 w-8 flex items-center justify-center rounded-full shrink-0" style={{ color: "var(--text-2)" }}><X size={18} /></button>
         </div>
 
         <div className="p-4 sm:p-5 space-y-4 flex-1 min-h-0 overflow-y-auto" style={{ WebkitOverflowScrolling: "touch" }}>
