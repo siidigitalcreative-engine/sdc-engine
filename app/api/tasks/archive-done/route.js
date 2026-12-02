@@ -29,7 +29,8 @@ export async function POST(request) {
     /* Only what the board in front of the person actually shows. Archiving the
        whole store from one department's view swept other departments' finished
        work into the archive as well. */
-    const visible = await filterTasksForScope(state.tasks, scope);
+    // Anything in the trash is not on the board, so it is not swept either.
+    const visible = await filterTasksForScope(state.tasks.filter((t) => !t?.deleted), scope);
     const ids = new Set(
       visible.filter((t) => t && !t.archived && isDone(t)).map((t) => String(t.id))
     );
