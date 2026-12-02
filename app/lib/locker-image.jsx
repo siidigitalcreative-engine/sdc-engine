@@ -95,7 +95,8 @@ export function buildLockerImage(payload = {}) {
                 display: "flex", alignItems: "center", borderRadius: 999, padding: "3px 10px",
                 fontSize: 12, fontWeight: 700, background: channel.soft || "#2A2430", color: channel.color || C.text2,
               }}>
-                {`Uploaded on ${channel.name}`}
+                {/* a shop says where it went; approval is its own word */}
+                {channel.verb ? `${channel.verb} ${channel.name}` : channel.name}
               </div>
             ))}
           </div>
