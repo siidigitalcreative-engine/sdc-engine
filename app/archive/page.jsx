@@ -6,8 +6,11 @@ import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useAuth } from "../auth";
 import DepartmentView from "../DepartmentView";
 import {
-  Archive, Search, RotateCcw, Clock, Folder, CalendarDays, Trash2, X,
+  Archive, Search, RotateCcw, Clock, Folder, CalendarDays, Trash2, X, Undo2,
 } from "lucide-react";
+
+// A deleted task waits this long before it goes for good. Matches the store.
+const TRASH_DAYS = 30;
 
 const ACCENT_GRAD = "linear-gradient(135deg,#FFAA62 0%,#E53E30 100%)";
 const ON_ACCENT = "var(--on-accent)";
@@ -34,6 +37,18 @@ const fmtDayLong = (d) => d.toLocaleDateString("default", { weekday: "long", day
 const fmtMonthLong = (d) => d.toLocaleDateString("default", { month: "long", year: "numeric" });
 const fmtTime = (d) => d.toLocaleTimeString("default", { hour: "numeric", minute: "2-digit" });
 
+/* How long a deleted task still has before the trash clears it. Shown as plain
+   words so nobody has to count days from a date. */
+function daysLeft(task) {
+  const at = Number(task?.deletedAt);
+  if (!(at > 0)) return null;
+  const ms = at + TRASH_DAYS * 24 * 60 * 60 * 1000 - Date.now();
+  if (ms <= 0) return "clearing shortly";
+  const days = Math.ceil(ms / (24 * 60 * 60 * 1000));
+  if (days <= 1) return "goes today";
+  return `${days} days left`;
+}
+
 /* A task's archive date: when it was completed, falling back to its dates. */
 function taskDate(task) {
   if (task.doneAt) return new Date(Number(task.doneAt));
@@ -57,6 +72,11 @@ function ArchivePageInner() {
     return map;
   }, [members]);
 
+  /* Two shelves for work that is off the board: finished and cleared away,
+     or deleted and recoverable. */
+  const [view, setView] = useState("archive");
+  const isTrash = view === "trash";
+
   const [tasks, setTasks] = useState([]);
   const [statuses, setStatuses] = useState(DEFAULT_STATUSES);
   const [error, setError] = useState("");
@@ -77,20 +97,29 @@ function ArchivePageInner() {
     tags: Array.isArray(t.tags) ? t.tags : [],
   })), []);
 
+  // Deleted tasks are left out of every read, so the trash has to ask for them.
+  const apiUrl = useCallback((trash = isTrash) => {
+    const params = new URLSearchParams();
+    if (deptView && deptView !== "all") params.set("department", deptView);
+    if (trash) params.set("trash", "1");
+    const q = params.toString();
+    return `/api/tasks${q ? `?${q}` : ""}`;
+  }, [deptView, isTrash]);
+
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/tasks${deptView && deptView !== "all" ? `?department=${encodeURIComponent(deptView)}` : ""}`,
-        { cache: "no-store" });
-      if (!res.ok) throw new Error("Unable to load archived tasks.");
+      setLoading(true);
+      const res = await fetch(apiUrl(), { cache: "no-store" });
+      if (!res.ok) throw new Error(isTrash ? "Unable to load the trash." : "Unable to load archived tasks.");
       const body = await res.json();
       setTasks(hydrate(Array.isArray(body.tasks) ? body.tasks : []));
       setError("");
     } catch (e) {
-      setError(e.message || "Unable to load archived tasks.");
+      setError(e.message || "Unable to load these tasks.");
     } finally {
       setLoading(false);
     }
-  }, [hydrate, deptView]);
+  }, [hydrate, apiUrl, isTrash]);
 
   useEffect(() => {
     load();
@@ -106,11 +135,13 @@ function ArchivePageInner() {
   );
 
   const archived = useMemo(() => {
-    return tasks
-      .filter((t) => t.archived)
-      .map((t) => ({ ...t, _date: taskDate(t) }))
-      .sort((a, b) => (b._date?.getTime() || 0) - (a._date?.getTime() || 0));
-  }, [tasks]);
+    /* The trash is already only deleted tasks, and it is ordered by when each
+       was thrown away rather than when it was finished. */
+    const rows = isTrash
+      ? tasks.filter((t) => t.deleted).map((t) => ({ ...t, _date: t.deletedAt ? new Date(Number(t.deletedAt)) : null }))
+      : tasks.filter((t) => t.archived).map((t) => ({ ...t, _date: taskDate(t) }));
+    return rows.sort((a, b) => (b._date?.getTime() || 0) - (a._date?.getTime() || 0));
+  }, [tasks, isTrash]);
 
   /* ---------- filter option lists, built from what's actually archived ---------- */
   const months = useMemo(() => {
@@ -211,10 +242,11 @@ function ArchivePageInner() {
     setBusyId(task.id);
     setError("");
     try {
-      const res = await fetch(`/api/tasks${deptView && deptView !== "all" ? `?department=${encodeURIComponent(deptView)}` : ""}`, {
+      const res = await fetch(apiUrl(), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: task.id, data: { archived: false } }),
+        // out of the trash, or off the archive shelf: either way, back on the board
+        body: JSON.stringify({ id: task.id, data: isTrash ? { deleted: false } : { archived: false } }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -231,14 +263,18 @@ function ArchivePageInner() {
 
   const remove = async (task) => {
     if (busyId) return;
-    if (!window.confirm(`Delete "${task.title}" permanently? This cannot be undone.`)) return;
+    const warning = isTrash
+      ? `Delete "${task.title}" for good? This cannot be undone.`
+      : `Move "${task.title}" to the trash? You can put it back from there for ${TRASH_DAYS} days.`;
+    if (!window.confirm(warning)) return;
     setBusyId(task.id);
     setError("");
     try {
-      const res = await fetch(`/api/tasks${deptView && deptView !== "all" ? `?department=${encodeURIComponent(deptView)}` : ""}`, {
+      const res = await fetch(apiUrl(), {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: task.id }),
+        // from the archive this is a move to the trash; from the trash it is final
+        body: JSON.stringify({ id: task.id, ...(isTrash ? { permanent: true } : {}) }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -248,6 +284,30 @@ function ArchivePageInner() {
       setTasks(hydrate(Array.isArray(body.tasks) ? body.tasks : []));
     } catch (e) {
       setError(e.message || "Unable to delete task.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const emptyTrash = async () => {
+    if (busyId || !archived.length) return;
+    if (!window.confirm(`Delete all ${archived.length} task${archived.length === 1 ? "" : "s"} in this trash for good? This cannot be undone.`)) return;
+    setBusyId("all");
+    setError("");
+    try {
+      const res = await fetch(apiUrl(), {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ emptyTrash: true }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "Unable to empty the trash.");
+      }
+      const body = await res.json();
+      setTasks(hydrate(Array.isArray(body.tasks) ? body.tasks : []));
+    } catch (e) {
+      setError(e.message || "Unable to empty the trash.");
     } finally {
       setBusyId(null);
     }
@@ -264,14 +324,38 @@ function ArchivePageInner() {
       {/* toolbar */}
       <header className="flex items-center gap-3 px-4 sm:px-7 pt-6 pb-4 shrink-0 flex-wrap">
         <div className="mr-auto">
-          <h1 className="text-2xl font-semibold tracking-tight" style={{ color: "var(--text)" }}>Archive</h1>
-          <p className="text-sm" style={{ color: "var(--muted)" }}>Completed work, cleared from the board every Monday</p>
+          <h1 className="text-2xl font-semibold tracking-tight" style={{ color: "var(--text)" }}>
+            {isTrash ? "Trash" : "Archive"}
+          </h1>
+          <p className="text-sm" style={{ color: "var(--muted)" }}>
+            {isTrash
+              ? `Deleted tasks, kept for ${TRASH_DAYS} days so they can be put back`
+              : "Completed work, cleared from the board every Monday"}
+          </p>
           {error && <p className="text-xs mt-1" style={{ color: "#E5536E" }}>{error}</p>}
         </div>
+
+        {/* the two shelves */}
+        <div className="inline-flex rounded-full p-1 shrink-0"
+          style={{ background: "var(--col)", border: "1px solid var(--border)" }}>
+          {[{ id: "archive", name: "Archive", Icon: Archive }, { id: "trash", name: "Trash", Icon: Trash2 }].map((tab) => {
+            const on = view === tab.id;
+            return (
+              <button key={tab.id} onClick={() => { setView(tab.id); clearFilters(); }}
+                className="rounded-full px-3.5 py-1.5 text-sm font-medium inline-flex items-center gap-1.5"
+                style={on
+                  ? { background: ACCENT_GRAD, color: ON_ACCENT }
+                  : { background: "transparent", color: "var(--text-2)" }}>
+                <tab.Icon size={14} /> {tab.name}
+              </button>
+            );
+          })}
+        </div>
+
         <DepartmentView value={deptView} onChange={setDeptView} />
         <div className="relative">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--muted)" }} />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search archive"
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={isTrash ? "Search trash" : "Search archive"}
             className="pl-8 pr-3 py-2 text-sm rounded-full outline-none shadow-sm w-52"
             style={{ background: "var(--card)", border: "1px solid var(--border)", color: "var(--text)" }} />
         </div>
@@ -282,11 +366,20 @@ function ArchivePageInner() {
             <X size={15} /> Clear filters
           </button>
         ) : null}
+        {isTrash && archived.length > 0 && (
+          <button onClick={emptyTrash} disabled={!!busyId}
+            className="tp-ib rounded-full px-3.5 py-2 text-sm font-medium shadow-sm inline-flex items-center gap-1.5 disabled:opacity-50"
+            style={{ background: "var(--card)", color: "#E5536E", border: "1px solid var(--border)" }}>
+            <Trash2 size={15} /> {busyId === "all" ? "Emptying…" : "Empty trash"}
+          </button>
+        )}
       </header>
 
       {/* stat cards */}
       <div className="px-4 sm:px-7 pb-4 grid grid-cols-2 lg:grid-cols-4 gap-3 shrink-0">
-        <StatCard icon={Archive} tint="#F26A3C" soft="#FCE3D6" label="Archived" value={archived.length} note="all time" />
+        <StatCard icon={isTrash ? Trash2 : Archive} tint="#F26A3C" soft="#FCE3D6"
+          label={isTrash ? "In the trash" : "Archived"} value={archived.length}
+          note={isTrash ? `kept ${TRASH_DAYS} days` : "all time"} />
         <StatCard icon={CalendarDays} tint="#3E8ED0" soft="#E3EEF9" label="This month" value={thisMonthCount} note={fmtMonthLong(new Date())} />
         <StatCard icon={Folder} tint="#7C5CD8" soft="#EBE4FA" label="Projects" value={projects.length} note="represented" />
         <StatCard icon={Clock} tint="#3FA37A" soft="#DEF1E7" label="Showing" value={filtered.length} note={filtersOn ? "after filters" : "no filters"} />
@@ -324,11 +417,13 @@ function ArchivePageInner() {
       {/* body */}
       <div className="px-4 sm:px-7 pb-6 flex flex-col gap-5">
         {loading ? (
-          <EmptyState text="Loading archive…" />
+          <EmptyState text={isTrash ? "Loading trash…" : "Loading archive…"} />
         ) : !archived.length ? (
-          <EmptyState text="Nothing archived yet. Completed tasks land here every Monday." />
+          <EmptyState text={isTrash
+            ? "The trash is empty. Deleted tasks wait here so they can be put back."
+            : "Nothing archived yet. Completed tasks land here every Monday."} />
         ) : !filtered.length ? (
-          <EmptyState text="No archived tasks match these filters." />
+          <EmptyState text={isTrash ? "No deleted tasks match these filters." : "No archived tasks match these filters."} />
         ) : (
           groups.map((g) => (
             <section key={g.key}>
@@ -350,7 +445,9 @@ function ArchivePageInner() {
                         <p className="font-medium text-sm truncate" style={{ color: "var(--text)" }}>{t.title}</p>
                         <p className="text-xs truncate" style={{ color: "var(--muted)" }}>
                           {t.project || "—"}
-                          {t._date ? ` · ${t.doneAt ? fmtTime(t._date) : "no time recorded"}` : ""}
+                          {isTrash
+                            ? ` · ${t._date ? `deleted ${fmtTime(t._date)}` : "deleted"}${daysLeft(t) == null ? "" : ` · ${daysLeft(t)}`}`
+                            : (t._date ? ` · ${t.doneAt ? fmtTime(t._date) : "no time recorded"}` : "")}
                         </p>
                       </div>
                       <span className="rounded-full px-2.5 py-1 text-xs font-semibold shrink-0"
@@ -367,15 +464,16 @@ function ArchivePageInner() {
                         ))}
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <button onClick={() => restore(t)} disabled={busyId === t.id} title="Restore to the board"
+                        <button onClick={() => restore(t)} disabled={!!busyId} title="Put this back on the board"
                           className="tp-ib rounded-full px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
                           style={{ background: "var(--dim)", color: "var(--text-2)" }}>
-                          <RotateCcw size={14} /> Restore
+                          {isTrash ? <Undo2 size={14} /> : <RotateCcw size={14} />} {isTrash ? "Put back" : "Restore"}
                         </button>
-                        <button onClick={() => remove(t)} disabled={busyId === t.id} title="Delete permanently"
+                        <button onClick={() => remove(t)} disabled={!!busyId}
+                          title={isTrash ? "Delete for good" : "Move to the trash"}
                           className="tp-ib rounded-full h-8 w-8 inline-flex items-center justify-center disabled:opacity-50"
                           style={{ color: "#E5536E" }}>
-                          <Trash2 size={15} />
+                          {isTrash ? <X size={15} /> : <Trash2 size={15} />}
                         </button>
                       </div>
                     </div>
