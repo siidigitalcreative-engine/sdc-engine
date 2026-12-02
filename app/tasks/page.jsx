@@ -167,6 +167,12 @@ function TasksPageInner() {
   const [savingTask, setSavingTask] = useState(false);
   const taskEtagRef = useRef(null);
   const loadingTasksRef = useRef(false);
+  // Every read is stamped with the department it was started for and a sequence
+  // number. A reply that belongs to a department the board has already left, or
+  // to a read an newer one has superseded, is thrown away instead of painted.
+  const loadSeqRef = useRef(0);
+  const deptViewRef = useRef("");
+  const [tasksLoading, setTasksLoading] = useState(true);
   const mutationGenerationRef = useRef(0);
   // How many writes are waiting on the server. While any is in flight, a poll
   // that comes back is already out of date, so applying it would undo the
@@ -200,32 +206,49 @@ function TasksPageInner() {
     const match = departments.find(d => d.id === assigned || d.name?.toLowerCase() === assigned.toLowerCase());
     return match?.id || (assigned === department?.name ? department.id : assigned);
   }, [assignedDepartment, departments, department]);
+  useEffect(() => { deptViewRef.current = deptView; }, [deptView]);
   useEffect(() => {
     if (deptTouchedRef.current || !ownDepartmentId || deptView === ownDepartmentId) return;
     taskEtagRef.current = null;
+    deptViewRef.current = ownDepartmentId;
     setDeptView(ownDepartmentId);
   }, [ownDepartmentId, deptView]);
   const changeDeptView = (next) => {
+    if (next === deptView) return;
     deptTouchedRef.current = true;
     taskEtagRef.current = null; // the cached ETag belongs to the previous view
+    deptViewRef.current = next;
+    // Clear the board at once. Leaving the previous department's cards up while
+    // the new read runs is what made the switch look slow.
+    setTasks([]);
+    setTasksLoading(true);
     setDeptView(next);
   };
 
   const loadTasks = useCallback(async ({ force = false } = {}) => {
-    if (!deptView || loadingTasksRef.current) return;
+    if (!deptView) return;
+    // A background poll steps aside while another read runs, but a forced read
+    // (a department switch, a write, a tab regaining focus) must never be
+    // dropped: the in-flight one is for the view the board just left.
+    if (loadingTasksRef.current && !force) return;
+    const seq = ++loadSeqRef.current;
+    const deptAtStart = deptView;
     loadingTasksRef.current = true;
     const generationAtStart = mutationGenerationRef.current;
     try {
       const headers = {};
       // An ETag belongs to the department view it came from, so a switch forces a fresh read.
       if (!force && taskEtagRef.current) headers["If-None-Match"] = taskEtagRef.current;
-      const response = await fetch(`/api/tasks${deptView && deptView !== "all" ? `?department=${encodeURIComponent(deptView)}` : ""}`, { headers, cache: "no-store" });
-      if (response.status === 304) return;
+      const response = await fetch(`/api/tasks${deptAtStart && deptAtStart !== "all" ? `?department=${encodeURIComponent(deptAtStart)}` : ""}`, { headers, cache: "no-store" });
+      // Superseded by a newer read, or the board has moved to another department.
+      if (seq !== loadSeqRef.current || deptAtStart !== deptViewRef.current) return;
+      if (response.status === 304) { setTasksLoading(false); return; }
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.error || "Unable to load tasks.");
       }
       const body = await response.json();
+      if (seq !== loadSeqRef.current || deptAtStart !== deptViewRef.current) return;
 
       // Ignore a GET that started before a create/edit/delete operation, or one
       // that lands while a write is still in flight. Either can undo a change
@@ -236,13 +259,16 @@ function TasksPageInner() {
       const etag = response.headers.get("etag");
       if (etag) taskEtagRef.current = etag;
       setTasks(hydrateTasks(Array.isArray(body.tasks) ? body.tasks : []));
+      setTasksLoading(false);
       setTaskError("");
     } catch (error) {
+      if (seq !== loadSeqRef.current || deptAtStart !== deptViewRef.current) return;
+      setTasksLoading(false);
       if (generationAtStart === mutationGenerationRef.current) {
         setTaskError(error.message || "Unable to load tasks.");
       }
     } finally {
-      loadingTasksRef.current = false;
+      if (seq === loadSeqRef.current) loadingTasksRef.current = false;
     }
   }, [hydrateTasks, deptView]);
 
@@ -628,7 +654,26 @@ function TasksPageInner() {
           </div>
 
           {/* body */}
-          {view === "board" ? (
+          {tasksLoading ? (
+            <div className="px-4 sm:px-7 pb-6">
+              <div className="flex flex-col md:flex-row gap-4 items-stretch">
+                {(view === "board" ? statuses : statuses.slice(0, 1)).map((s) => (
+                  <div key={s.id} className="flex flex-col rounded-2xl w-full md:flex-1 md:min-w-0" style={{ background: "var(--col)" }}>
+                    <div className="flex items-center gap-2 px-3 py-3 shrink-0">
+                      <span className="h-2.5 w-2.5 rounded-full" style={{ background: s.color }} />
+                      <span className="font-semibold text-sm" style={{ color: "var(--text)" }}>{s.name}</span>
+                    </div>
+                    <div className="px-2.5 pb-3 space-y-2.5">
+                      {[0, 1].map((n) => (
+                        <div key={n} className="tp-skeleton rounded-xl" style={{ height: 76, background: "var(--dim)" }} />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="text-sm mt-4" style={{ color: "var(--muted)" }}>Loading tasks…</p>
+            </div>
+          ) : view === "board" ? (
             <div className="px-4 sm:px-7 pb-6">
               <div className="flex flex-col md:flex-row gap-4 items-stretch"
                 onDragOver={(e) => { e.preventDefault(); setOverCol(columnAt(e)); }}
