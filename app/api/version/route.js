@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 // confirm the running deployment is the build you expect.
 export async function GET() {
   return NextResponse.json(
-    { version: "2026-12-02-touch-drag", ok: true },
+    { version: "2026-12-02-dept-switch", ok: true },
     { headers: { "Cache-Control": "no-store" } }
   );
 }
