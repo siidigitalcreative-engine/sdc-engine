@@ -63,11 +63,15 @@ const fmtCreated = (value) => {
     ? { month: "short", day: "numeric" }
     : { month: "short", day: "numeric", year: "numeric" });
 };
-const fmtCreatedLong = (value) => {
-  const ms = Number(value);
+const fmtCreatedLong = (task) => {
+  const ms = Number(task?.createdAt);
   if (!(ms > 0)) return "";
   const d = new Date(ms);
   if (Number.isNaN(d.getTime())) return "";
+  // Dates worked out from the start date are not exact, so they do not pretend to be.
+  if (task.createdAtApprox) {
+    return `Approximate: taken from this task's start date, because it was made before creation dates were recorded.`;
+  }
   return d.toLocaleString("default", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
 };
 const isOverdue = (t) => t.due && t.status !== "done" && startOfDay(t.due) < startOfDay(new Date());
@@ -743,8 +747,8 @@ function TasksPageInner() {
                             <div className="font-medium" style={{ color: "var(--text)" }}>{t.title}</div>
                             {t.attachments.length > 0 && <div className="flex items-center gap-1 text-xs mt-0.5" style={{ color: "var(--muted)" }}><Paperclip size={11} />{t.attachments.length}</div>}
                             {fmtCreated(t.createdAt) && (
-                              <div className="text-[11px] mt-0.5" style={{ color: "var(--faint)" }} title={fmtCreatedLong(t.createdAt)}>
-                                Created {fmtCreated(t.createdAt)}
+                              <div className="text-[11px] mt-0.5" style={{ color: "var(--faint)" }} title={fmtCreatedLong(t)}>
+                                Created {t.createdAtApprox ? "~" : ""}{fmtCreated(t.createdAt)}
                               </div>
                             )}
                           </td>
@@ -849,8 +853,8 @@ function TaskCard({ t, memberByRef, onClick, onDragStart, onDragEnd, dragging, o
       </div>
       {/* Plain reference line: when this task was made. */}
       {created && (
-        <div className="text-[11px] mt-1.5" style={{ color: "var(--faint)" }} title={fmtCreatedLong(t.createdAt)}>
-          Created {created}
+        <div className="text-[11px] mt-1.5" style={{ color: "var(--faint)" }} title={fmtCreatedLong(t)}>
+          Created {t.createdAtApprox ? "~" : ""}{created}
         </div>
       )}
     </div>
@@ -1131,8 +1135,8 @@ function TaskModal({ modal, members, setForm, patchForm, onClose, onSave, onAuto
           <div className="min-w-0">
             <h3 className="font-semibold" style={{ color: "var(--text)" }}>{modal.mode === "edit" ? "Edit task" : "New task"}</h3>
             {modal.mode === "edit" && fmtCreated(f.createdAt) && (
-              <p className="text-[11px] mt-0.5" style={{ color: "var(--faint)" }} title={fmtCreatedLong(f.createdAt)}>
-                Created {fmtCreated(f.createdAt)}
+              <p className="text-[11px] mt-0.5" style={{ color: "var(--faint)" }} title={fmtCreatedLong(f)}>
+                Created {f.createdAtApprox ? "~" : ""}{fmtCreated(f.createdAt)}
               </p>
             )}
           </div>
