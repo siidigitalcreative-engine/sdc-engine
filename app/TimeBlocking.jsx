@@ -124,6 +124,11 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
   }, []);
   const writeSeq = useRef(0);
   const activeWrites = useRef(0);
+  // Writes go out one at a time; only the newest may repaint the board.
+  const writeTicket = useRef(0);
+  const writeChain = useRef(Promise.resolve());
+  // Per block, which adjustment currently owns the held position.
+  const dragCommit = useRef({});
   const suppressBlockClick = useRef(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [shareSettings, setShareSettings] = useState({ enabled: false, view: "all", token: "" });
@@ -367,49 +372,72 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
      position and showed the old one until the next load caught up. The write
      response already carries the saved blocks, so use that and only refetch
      when something actually failed. */
-  const send = async (method, payload) => {
+  const send = (method, payload) => {
+    /* Two adjustments made close together used to race. Each one answered with
+       the whole day as the server had it when that request ran, so a slow first
+       save landing after a quick second one put the first position back, and
+       released the hold that was keeping the second one on screen: the card
+       applied, reverted, then applied again on the next refresh. Worse, the
+       requests could also reach the server out of order, so the older time was
+       what actually got stored.
+
+       Writes are therefore sent one at a time, in the order the person made
+       them, and only the newest write is allowed to repaint the day. */
+    const ticket = ++writeTicket.current;
     // Invalidate GET requests that began before this write. Otherwise a slow
     // refresh can replace an optimistically resized block with its old time.
     writeSeq.current += 1;
     activeWrites.current += 1;
     setBusy(true);
     setError("");
-    let failed = false;
-    try {
-      const res = await fetch(`/api/time-blocks?department=${encodeURIComponent(departmentView || "")}`, {
-        method, headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...payload,
-          date: key,
-          ...(payload.block ? { block: { ...payload.block, date: key } } : {}),
-        }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error || "That did not save.");
-      if (Array.isArray(body.dropped) && body.dropped.length) {
-        // someone chosen who is not in the department being viewed
-        setError(`${body.dropped.length} of the people chosen are not in this department, so the block was not added to their day.`);
+
+    const run = async () => {
+      let failed = false;
+      try {
+        const res = await fetch(`/api/time-blocks?department=${encodeURIComponent(departmentView || "")}`, {
+          method, headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...payload,
+            date: key,
+            ...(payload.block ? { block: { ...payload.block, date: key } } : {}),
+          }),
+        });
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.error || "That did not save.");
+        if (Array.isArray(body.dropped) && body.dropped.length) {
+          // someone chosen who is not in the department being viewed
+          setError(`${body.dropped.length} of the people chosen are not in this department, so the block was not added to their day.`);
+        }
+        if (Array.isArray(body.blocks)) {
+          /* These server-confirmed blocks replace the optimistic copy without
+             a second loading state or a transient jump to the previous
+             duration. A superseded write keeps quiet and lets the newest one
+             settle the board. */
+          if (ticket === writeTicket.current) {
+            setData((d) => ({ ...d, blocks: body.blocks }));
+          }
+        } else {
+          failed = true; // refetch only when the response lacks confirmed blocks
+        }
+        return { ok: true, blocks: Array.isArray(body.blocks) ? body.blocks : null, ticket };
+      } catch (e) {
+        failed = true;
+        setError(e.message);
+        return { ok: false, blocks: null, ticket };
+      } finally {
+        activeWrites.current = Math.max(0, activeWrites.current - 1);
+        setBusy(activeWrites.current > 0);
+        if (failed && activeWrites.current === 0) {
+          // Roll back to server data only if saving failed.
+          await load();
+        }
       }
-      if (Array.isArray(body.blocks)) {
-        // These server-confirmed blocks replace the optimistic copy without
-        // a second loading state or a transient jump to the previous duration.
-        setData((d) => ({ ...d, blocks: body.blocks }));
-      } else {
-        failed = true; // refetch only when the response lacks confirmed blocks
-      }
-      return { ok: true, blocks: Array.isArray(body.blocks) ? body.blocks : null };
-    } catch (e) {
-      failed = true;
-      setError(e.message);
-      return { ok: false, blocks: null };
-    } finally {
-      activeWrites.current = Math.max(0, activeWrites.current - 1);
-      setBusy(false);
-      if (failed && activeWrites.current === 0) {
-        // Roll back to server data only if saving failed.
-        await load();
-      }
-    }
+    };
+
+    const queued = writeChain.current.then(run, run);
+    // The chain must never reject, or every later write would be skipped.
+    writeChain.current = queued.then(() => {}, () => {});
+    return queued;
   };
 
   // A task shared by several people belongs on each of their timelines, so
@@ -604,6 +632,11 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
       const after = [...(dialog.members || [])].sort().join(",");
       if (after && !after.length) { setError("A block needs at least one person."); return; }
 
+      /* This edit is now the newest word on the block, so a drag that is still
+         saving must not re-assert the time it was dragged to. */
+      dragCommit.current[dialog.id] = (dragCommit.current[dialog.id] || 0) + 1;
+      setPending((p) => { const next = { ...p }; delete next[dialog.id]; return next; });
+
       ok = await send("PATCH", { id: dialog.id, start, end,
         ...(dialog.title.trim() !== dialog.originalTitle ? { title: dialog.title.trim() } : {}),
         ...(before !== after && (dialog.members || []).length ? { members: dialog.members } : {}),
@@ -790,16 +823,30 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
       }
       if (drag?.live) {
         const { id, live } = { id: drag.id, live: drag.live };
+        // Marks this as the adjustment that owns the held position for this
+        // block. A save that started earlier must not let go of it.
+        const myCommit = (dragCommit.current[id] || 0) + 1;
+        dragCommit.current[id] = myCommit;
         // Commit to the local block snapshot at mouseup as well. The pending
         // overlay remains until the server confirms the same coordinates.
         // This prevents the old duration flashing when the drag state clears.
         writeSeq.current += 1;
-        setData((d) => ({ ...d, blocks: d.blocks.map((b) =>
-          b.id === id ? { ...b, start: live.start, end: live.end } : b) }));
+        setData((d) => {
+          // A block shared by several people moves on every one of their
+          // timelines, so the copies follow at once instead of lagging.
+          const moved = d.blocks.find((b) => b.id === id);
+          const family = moved?.groupId
+            ? new Set(d.blocks.filter((b) => b.groupId === moved.groupId).map((b) => b.id))
+            : new Set([id]);
+          return { ...d, blocks: d.blocks.map((b) =>
+            family.has(b.id) ? { ...b, start: live.start, end: live.end } : b) };
+        });
         send("PATCH", { id, start: live.start, end: live.end }).then((result) => {
           /* Release the held position only once the server's own copy carries
              the new time. Letting go earlier is what made a block snap back to
-             where it started and then jump forward again. */
+             where it started and then jump forward again. A later adjustment
+             to the same block takes ownership, so this one stays quiet. */
+          if (dragCommit.current[id] !== myCommit) return;
           const saved = result?.blocks?.find((b) => b.id === id);
           const settled = saved && saved.start === live.start && saved.end === live.end;
           if (settled || result?.ok === false) {
