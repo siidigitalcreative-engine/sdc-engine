@@ -14,10 +14,37 @@ const LANE_MIN = 300;           // a lane never gets narrower than this
 const LANE_GAP = 16;
 const BAND_PAD = 14;
 
+/* The board is dark on screen, so the picture is too: a light export of a dark
+   board looks like a different product. */
+const C = {
+  page: "#141217",
+  card: "#1B191F",
+  band: "#201B1E",
+  border: "#2E2B35",
+  bandBorder: "#4A2F2C",
+  text: "#ECEAEF",
+  text2: "#B4B0BB",
+  muted: "#8A8693",
+  faint: "#6B6775",
+  chip: "#262430",
+  deptChip: "#3A241D",
+  deptText: "#F0784B",
+};
+
 const PRI = {
-  low: { name: "Low", color: "#2E8B63", soft: "#DEF1E7" },
-  medium: { name: "Medium", color: "#B07F17", soft: "#FBF0D9" },
-  high: { name: "High", color: "#C23B55", soft: "#FBE3E8" },
+  low: { name: "Low", color: "#5BBE8A", soft: "#1E3329" },
+  medium: { name: "Medium", color: "#E0A93C", soft: "#332B19" },
+  high: { name: "High", color: "#F0738C", soft: "#361F26" },
+};
+
+/* The page sends each status's light tint, which would glare on a dark card,
+   so the pill gets a dim wash of its own colour instead. */
+const darken = (hex) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+  if (!m) return C.chip;
+  const n = parseInt(m[1], 16);
+  const mix = (c) => Math.round(c * 0.26 + 0x20 * 0.74);
+  return `#${[(n >> 16) & 255, (n >> 8) & 255, n & 255].map(mix).map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 };
 
 const CHARS_PER = (px, width) => Math.max(8, Math.floor(width / (px * 0.54)));
@@ -100,7 +127,7 @@ export function buildPlaybookImage(payload = {}) {
       (lane.steps || []).forEach((step) => { h += stepHeight(step, width) + 10; });
       return Math.max(tall, h);
     }, 0);
-    const own = fanned ? tallest + BAND_PAD * 2 + 26 + 24 : tallest;
+    const own = fanned ? tallest + BAND_PAD * 2 : tallest;
     return { height: own, fanned, width, tallest };
   });
   stageHeights.forEach((s) => { H += s.height + 18; });
@@ -122,32 +149,32 @@ export function buildPlaybookImage(payload = {}) {
     return (
       <div key={key} style={{
         display: "flex", flexDirection: "column", width, marginBottom: 10, flexShrink: 0,
-        border: "1px solid #E4E2E8", borderRadius: 14, backgroundColor: "#FFFFFF",
+        border: "1px solid #2E2B35", borderRadius: 14, backgroundColor: "#1B191F",
         paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 12,
       }}>
         <div style={{ display: "flex" }}>{chip(pri.name, pri.color, pri.soft, "p")}</div>
 
         <div style={{
           display: "flex", fontSize: 15, fontWeight: 700, marginTop: 7, lineHeight: 1.35,
-          color: step.done ? "#A7A4AE" : "#1F2430",
+          color: step.done ? C.faint : C.text,
           textDecoration: step.done ? "line-through" : "none",
         }}>{step.title || "Untitled step"}</div>
 
         {step.desc ? (
-          <div style={{ display: "flex", fontSize: 12, color: "#8A8693", marginTop: 4, lineHeight: 1.4 }}>
+          <div style={{ display: "flex", fontSize: 12, color: C.muted, marginTop: 4, lineHeight: 1.4 }}>
             {clip(step.desc, 12, inner * 2)}
           </div>
         ) : null}
 
         <div style={{ display: "flex", flexWrap: "wrap", marginTop: 10 }}>
-          {step.deptName ? chip(clip(step.deptName, 11, inner * 0.5), "#C2410C", "#FCE3D6", "d") : null}
-          {step.typeName ? chip(step.typeName, "#6C6A75", "#F1F0F4", "t") : null}
-          {step.duration ? chip(step.duration, "#6C6A75", "#F1F0F4", "u") : null}
-          {step.statusName ? chip(step.statusName, step.statusColor || "#8E8A96", step.statusSoft || "#ECEBEE", "s") : null}
+          {step.deptName ? chip(clip(step.deptName, 11, inner * 0.5), C.deptText, C.deptChip, "d") : null}
+          {step.typeName ? chip(step.typeName, C.text2, C.chip, "t") : null}
+          {step.duration ? chip(step.duration, C.text2, C.chip, "u") : null}
+          {step.statusName ? chip(step.statusName, step.statusColor || C.muted, darken(step.statusColor), "s") : null}
         </div>
 
         {step.when ? (
-          <div style={{ display: "flex", fontSize: 11.5, color: "#8A8693", marginTop: 8 }}>
+          <div style={{ display: "flex", fontSize: 11.5, color: C.muted, marginTop: 8 }}>
             Target {step.when.day}, {step.when.time}
           </div>
         ) : null}
@@ -159,22 +186,22 @@ export function buildPlaybookImage(payload = {}) {
                 <div style={{
                   display: "flex", alignItems: "center", justifyContent: "center",
                   width: 13, height: 13, borderRadius: 4, marginRight: 8,
-                  backgroundColor: sub.done ? "#3FA37A" : "#FFFFFF",
-                  border: sub.done ? "1px solid #3FA37A" : "1.5px solid #CFCDD5",
+                  backgroundColor: sub.done ? "#3FA37A" : "transparent",
+                  border: sub.done ? "1px solid #3FA37A" : "1.5px solid #4A4753",
                 }}>
                   {sub.done ? (
                     <svg width="9" height="9" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></svg>
                   ) : null}
                 </div>
                 <div style={{
-                  display: "flex", flex: 1, fontSize: 12, color: sub.done ? "#A7A4AE" : "#4A4753",
+                  display: "flex", flex: 1, fontSize: 12, color: sub.done ? C.faint : C.text2,
                   textDecoration: sub.done ? "line-through" : "none",
                 }}>{clip(sub.title, 12, inner - 70)}</div>
                 {(sub.people || []).slice(0, 3).map((m, k) => (
                   <div key={k} style={{
                     display: "flex", alignItems: "center", justifyContent: "center",
                     width: 17, height: 17, borderRadius: 9, marginLeft: k ? -5 : 0,
-                    backgroundColor: m.c || "#9A9CA6", border: "1.5px solid #FFFFFF",
+                    backgroundColor: m.c || "#9A9CA6", border: "1.5px solid " + C.card,
                   }}>
                     <div style={{ display: "flex", fontSize: 8, fontWeight: 700, color: "#fff" }}>{m.i}</div>
                   </div>
@@ -189,12 +216,12 @@ export function buildPlaybookImage(payload = {}) {
             <div key={k} style={{
               display: "flex", alignItems: "center", justifyContent: "center",
               width: 24, height: 24, borderRadius: 12, marginLeft: k ? -6 : 0,
-              backgroundColor: m.c || "#9A9CA6", border: "2px solid #FFFFFF",
+              backgroundColor: m.c || "#9A9CA6", border: "2px solid " + C.card,
             }}>
               <div style={{ display: "flex", fontSize: 9.5, fontWeight: 700, color: "#fff" }}>{m.i}</div>
             </div>
           )) : (
-            <div style={{ display: "flex", fontSize: 11.5, color: "#A7A4AE" }}>Unassigned</div>
+            <div style={{ display: "flex", fontSize: 11.5, color: C.faint }}>Unassigned</div>
           )}
         </div>
       </div>
@@ -208,7 +235,7 @@ export function buildPlaybookImage(payload = {}) {
           {lane.color ? (
             <div style={{ display: "flex", width: 9, height: 9, borderRadius: 5, backgroundColor: lane.color, marginRight: 8 }} />
           ) : null}
-          <div style={{ display: "flex", fontSize: 13, fontWeight: 700, color: lane.color || "#1F2430" }}>
+          <div style={{ display: "flex", fontSize: 13, fontWeight: 700, color: lane.color || C.text }}>
             {clip(lane.label, 13, width - 30)}
           </div>
         </div>
@@ -220,13 +247,13 @@ export function buildPlaybookImage(payload = {}) {
   const element = (
     <div style={{
       width: W, minHeight: H, display: "flex", flexDirection: "column",
-      backgroundColor: "#FFFFFF", fontFamily: FONT_STACK,
+      backgroundColor: C.page, fontFamily: FONT_STACK,
       paddingLeft: PAD, paddingRight: PAD, paddingTop: PAD, paddingBottom: PAD,
     }}>
-      <div style={{ display: "flex", fontSize: 30, fontWeight: 700, color: "#1F2430", lineHeight: 1.25, flexShrink: 0 }}>
+      <div style={{ display: "flex", fontSize: 30, fontWeight: 700, color: C.text, lineHeight: 1.25, flexShrink: 0 }}>
         {flow.name || "Playbook"}
       </div>
-      <div style={{ display: "flex", fontSize: 13, color: "#8A8693", marginTop: 6, flexShrink: 0 }}>
+      <div style={{ display: "flex", fontSize: 13, color: C.muted, marginTop: 6, flexShrink: 0 }}>
         {[
           (flow.depts || []).map((d) => d.name).join(" · "),
           `${stages.reduce((n, s) => n + (s.lanes || []).reduce((m, l) => m + (l.steps || []).length, 0), 0)} steps`,
@@ -236,7 +263,7 @@ export function buildPlaybookImage(payload = {}) {
       </div>
 
       {flow.desc ? (
-        <div style={{ display: "flex", fontSize: 13, color: "#4A4753", marginTop: 14, lineHeight: 1.45, flexShrink: 0 }}>
+        <div style={{ display: "flex", fontSize: 13, color: C.text2, marginTop: 14, lineHeight: 1.45, flexShrink: 0 }}>
           {flow.desc}
         </div>
       ) : null}
@@ -265,16 +292,10 @@ export function buildPlaybookImage(payload = {}) {
             <div key={si} style={{ display: "flex", flexDirection: "column", marginBottom: 18, flexShrink: 0 }}>
               <div style={{
                 display: "flex", flexDirection: "column", flexShrink: 0,
-                border: "1px dashed #F0B8A8", borderRadius: 18, backgroundColor: "#FDF6F3",
+                border: "1px dashed " + C.bandBorder, borderRadius: 18, backgroundColor: C.band,
                 padding: BAND_PAD,
               }}>
-                <div style={{ display: "flex", fontSize: 11, fontWeight: 700, letterSpacing: 1, color: "#C2410C", marginBottom: 12 }}>
-                  {`${lanes.length} AT THE SAME TIME`}
-                </div>
                 {row}
-              </div>
-              <div style={{ display: "flex", fontSize: 11.5, color: "#A7A4AE", marginTop: 8 }}>
-                the next step waits for the slowest lane
               </div>
             </div>
           );
