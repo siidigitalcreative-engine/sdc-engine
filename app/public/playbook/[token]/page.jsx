@@ -212,9 +212,10 @@ export default function PublicPlaybookPage() {
                     <div className="flex items-center gap-2.5 rounded-2xl px-4 py-3 text-xs font-medium"
                       style={{ marginLeft: 38, marginBottom: ROW_GAP, border: `1px dashed ${C.border}`, color: C.muted, background: C.col }}>
                       <Lock size={14} />
-                      {lane.closed === "folded"
-                        ? `${lane.count} task${lane.count === 1 ? "" : "s"}, not shown in this view`
-                        : `${lane.count} task${lane.count === 1 ? "" : "s"}, kept to the team`}
+                      {lane.count} task{lane.count === 1 ? "" : "s"}
+                      {lane.closed === "folded" ? ", not shown in this view"
+                        : lane.closed === "locked" ? ", kept behind a PIN"
+                          : ", kept to certain people"}
                     </div>
                   ) : lane.rows.map((row, ri) => {
                     const last = si === playbook.stages.length - 1 && li === stage.lanes.length - 1 && ri === lane.rows.length - 1;
