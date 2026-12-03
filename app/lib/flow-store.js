@@ -5,6 +5,7 @@ import { get, put } from "@vercel/blob";
 import { randomUUID } from "node:crypto";
 
 import { deptBlobPath, LEGACY_DEPT, isValidDeptId } from "./dept-path";
+import { listDepartments } from "./department-store";
 import { normalizeDuration, normalizeLinks, normalizePriority } from "./flow-template-store";
 import { normalizeTools } from "./tool-links";
 
@@ -204,6 +205,39 @@ export async function readFlowsState({ dept = LEGACY_DEPT, ifNoneMatch } = {}) {
     etag: result.blob.etag,
     notModified: false,
   };
+}
+
+/* A playbook stays in the department it was made in, but it belongs to every
+   department named on it, so the list has to be gathered from all of them.
+   Read side by side, and a department whose file cannot be read is skipped
+   rather than taking the whole list down with it. */
+export async function readFlowsEverywhere() {
+  const departments = await listDepartments();
+  const ids = [...new Set([LEGACY_DEPT, ...departments.map((d) => d.id)])].filter(isValidDeptId);
+
+  return Promise.all(ids.map(async (dept) => {
+    try {
+      const result = await readFlowsState({ dept });
+      return { dept, flows: result.state.flows, etag: result.etag || "" };
+    } catch (error) {
+      console.error(`Playbooks: could not read ${dept}`, error?.message || error);
+      return { dept, flows: [], etag: "" };
+    }
+  }));
+}
+
+/* Which department's file holds this playbook. The board says where it read it
+   from, which is right almost every time; the search is there for a stale
+   browser and for anything that asks without saying. */
+export async function findFlowHome(flowId, preferred) {
+  if (preferred && isValidDeptId(preferred)) {
+    try {
+      const result = await readFlowsState({ dept: preferred });
+      if (result.state.flows.some((flow) => flow.id === flowId)) return preferred;
+    } catch { /* fall through to the search */ }
+  }
+  const everywhere = await readFlowsEverywhere();
+  return everywhere.find(({ flows }) => flows.some((flow) => flow.id === flowId))?.dept || null;
 }
 
 export async function mutateFlows(dept, mutator, maxAttempts = MAX_ATTEMPTS) {
