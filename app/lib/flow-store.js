@@ -150,6 +150,35 @@ function normalizeShare(share = {}) {
   };
 }
 
+/* The products a playbook covers.
+
+   Some playbooks are about particular SKUs, a launch above all, and some are
+   not: a monthly refresh covers no product in particular. `tracksSkus` is that
+   choice, kept apart from the list itself so a playbook can be marked as
+   covering products before anyone has typed one in. */
+function normalizeSku(entry = {}) {
+  const code = String(entry.sku ?? entry.code ?? "").toUpperCase().replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!code) return null;
+  const qty = Number(entry.qty);
+  return {
+    sku: code,
+    name: clean(entry.name ?? entry.description, 160),
+    ...(Number.isFinite(qty) && qty > 0 ? { qty: Math.round(qty) } : {}),
+  };
+}
+
+function normalizeSkus(list) {
+  const seen = new Set();
+  const out = [];
+  for (const entry of Array.isArray(list) ? list : []) {
+    const item = normalizeSku(entry);
+    if (!item || seen.has(item.sku)) continue;
+    seen.add(item.sku);
+    out.push(item);
+  }
+  return out.slice(0, 300);
+}
+
 function normalizeFlow(flow = {}) {
   const depts = [...new Set((Array.isArray(flow.depts) ? flow.depts : []).filter(isValidDeptId).map(String))].slice(0, 12);
   return {
@@ -162,6 +191,8 @@ function normalizeFlow(flow = {}) {
     createdAt: stamp(flow.createdAt) || Date.now(),
     updatedAt: stamp(flow.updatedAt) || Date.now(),
     share: normalizeShare(flow.share),
+    ...(flow.tracksSkus ? { tracksSkus: true } : {}),
+    skus: normalizeSkus(flow.skus),
     ...(stamp(flow.startedAt) ? { startedAt: stamp(flow.startedAt) } : {}),
     ...(stamp(flow.pausedAt) ? { pausedAt: stamp(flow.pausedAt) } : {}),
     ...(Number(flow.pausedMs) > 0 ? { pausedMs: Number(flow.pausedMs) } : {}),
