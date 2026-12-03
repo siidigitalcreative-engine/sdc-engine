@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 
 import { deptBlobPath, LEGACY_DEPT, isValidDeptId } from "./dept-path";
 import { normalizeDuration, normalizeLinks, PRIORITIES } from "./flow-template-store";
+import { normalizeTools } from "./tool-links";
 
 // A playbook is one process from start to finish — "new SKU launch", "monthly
 // campaign refresh". Its items are an ordered mix of steps and section
@@ -53,6 +54,9 @@ function normalizeStep(step = {}) {
     desc: multiline(step.desc, 2000),
     notes: multiline(step.notes, 4000),
     links: normalizeLinks(step.links),
+    /* Optional: the sites the work is done in. Kept as links only, with the
+       name and the icon worked out from each one. */
+    tools: normalizeTools(step.tools),
     /* Runs beside the step before it rather than after it. A run of these
        makes one row of columns, which is how a stage fans out. Set by
        dropping a card on the right-hand edge of another. */
