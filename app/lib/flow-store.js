@@ -171,6 +171,10 @@ function normalizeFlow(flow = {}) {
     /* Some playbooks are a checklist rather than a schedule, so the projected
        dates can be put away on the board and in the exported picture. */
     ...(flow.hideDates ? { hideDates: true } : {}),
+    /* A pattern rather than a job. A template is kept out of the ordinary
+       list, has no run clock of its own, and is what new playbooks are copied
+       from, by hand or by another tool handing over a new product. */
+    ...(flow.isTemplate ? { isTemplate: true } : {}),
     ...(flow.archived ? { archived: true } : {}),
     ...(flow.deleted ? { deleted: true } : {}),
     ...(stamp(flow.deletedAt) ? { deletedAt: stamp(flow.deletedAt) } : {}),
