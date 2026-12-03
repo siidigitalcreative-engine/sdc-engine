@@ -184,6 +184,15 @@ export default function PublicPlaybookPage() {
           {playbook.desc && (
             <p className="text-sm leading-relaxed mt-3" style={{ color: C.text2, maxWidth: "62ch" }}>{playbook.desc}</p>
           )}
+          {playbook.skus?.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 mt-4">
+              {playbook.skus.map((s) => (
+                <span key={s.sku} title={s.name || s.sku} className="rounded-full px-2.5 py-1 text-[11px] font-semibold tp-clip"
+                  style={{ background: C.col, color: C.text2 }}>{s.sku}</span>
+              ))}
+            </div>
+          )}
+
           <div className="mt-4 rounded-full overflow-hidden" style={{ height: 6, background: C.grid, maxWidth: 420 }}>
             <span className="block h-full rounded-full"
               style={{ width: `${playbook.steps ? Math.round((playbook.done / playbook.steps) * 100) : 0}%`, background: "linear-gradient(135deg,#FFAA62 0%,#E53E30 100%)" }} />
