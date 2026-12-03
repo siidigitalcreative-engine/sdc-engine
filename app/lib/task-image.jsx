@@ -46,7 +46,7 @@ export function buildTaskImage(task = {}) {
   if (progress !== null) bodyH += 50;   // progress bar
   if (descLinesArr.length) bodyH += 26 + descVisualLines * 22 + 8;
   if (tags.length) bodyH += 30 + 32;
-  if (subtasks.length) bodyH += 30 + subtasks.length * 30 + 6;
+  if (subtasks.length) bodyH += 30 + subtasks.length * 38 + 6;
   if (departments.length > 1) bodyH += 30 + 30 + 6;
   if (assignees.length) bodyH += 30 + 46;
   bodyH += 28;                          // bottom pad
@@ -133,13 +133,13 @@ export function buildTaskImage(task = {}) {
           <div style={{ display: "flex", flexDirection: "column", marginBottom: 20 }}>
             <div style={{ display: "flex", fontSize: 11, letterSpacing: 1, fontWeight: 700, color: "#A2A6B0", marginBottom: 8 }}>SUBTASKS · {subDone}/{subtasks.length}</div>
             {subtasks.map((s, i) => (
-              <div key={i} style={{ display: "flex", alignItems: "center", marginBottom: 8 }}>
+              <div key={i} style={{ display: "flex", alignItems: "center", minHeight: 30, marginBottom: 8 }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 18, height: 18, borderRadius: 5, marginRight: 11, backgroundColor: s.done ? "#3FA37A" : "#ffffff", border: s.done ? "1px solid #3FA37A" : "1.5px solid #C9CBD2" }}>
                   {s.done ? (
                     <svg width="12" height="12" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" fill="none" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></svg>
                   ) : null}
                 </div>
-                <div style={{ display: "flex", flex: 1, fontSize: 17, fontWeight: 700, color: s.done ? "#AEB1BA" : "#1F2430", textDecoration: s.done ? "line-through" : "none" }}>{String(s.title || "").slice(0, 52)}</div>
+                <div style={{ display: "flex", flex: 1, fontSize: 17, fontWeight: 700, color: s.done ? "#AEB1BA" : "#1F2430", textDecoration: s.done ? "line-through" : "none" }}>{String(s.title || "").slice(0, 44)}</div>
 
                 {/* who is on this step, where it is someone's in particular */}
                 {Array.isArray(s.assignees) && s.assignees.length ? (
@@ -147,22 +147,22 @@ export function buildTaskImage(task = {}) {
                     {s.assignees.slice(0, 4).map((a, k) => (
                       <div key={k} style={{
                         display: "flex", alignItems: "center", justifyContent: "center",
-                        width: 20, height: 20, borderRadius: 10,
+                        width: 28, height: 28, borderRadius: 14,
                         backgroundColor: a.c || "#9A9CA6",
-                        marginLeft: k ? -6 : 0, border: "2px solid #FFFFFF",
+                        marginLeft: k ? -8 : 0, border: "2px solid #FFFFFF",
                       }}>
-                        <div style={{ display: "flex", fontSize: 9, fontWeight: 700, color: "#ffffff" }}>{a.i}</div>
+                        <div style={{ display: "flex", fontSize: 11, fontWeight: 700, color: "#ffffff" }}>{a.i}</div>
                       </div>
                     ))}
                     {s.assignees.length > 4 ? (
-                      <div style={{ display: "flex", fontSize: 10, fontWeight: 700, color: "#A2A6B0", marginLeft: 4 }}>+{s.assignees.length - 4}</div>
+                      <div style={{ display: "flex", fontSize: 12, fontWeight: 700, color: "#A2A6B0", marginLeft: 5 }}>+{s.assignees.length - 4}</div>
                     ) : null}
                   </div>
                 ) : null}
 
                 {s.statusName ? (
-                  <div style={{ display: "flex", alignItems: "center", height: 20, paddingLeft: 9, paddingRight: 9, marginLeft: 10, borderRadius: 10, backgroundColor: s.statusSoft || "#ECEBEE" }}>
-                    <div style={{ display: "flex", fontSize: 11, fontWeight: 700, color: s.statusColor || "#8E8A96" }}>{s.statusName}</div>
+                  <div style={{ display: "flex", alignItems: "center", height: 30, paddingLeft: 13, paddingRight: 13, marginLeft: 12, borderRadius: 15, backgroundColor: s.statusSoft || "#ECEBEE" }}>
+                    <div style={{ display: "flex", fontSize: 17, fontWeight: 700, color: s.statusColor || "#8E8A96" }}>{s.statusName}</div>
                   </div>
                 ) : null}
               </div>
