@@ -127,6 +127,7 @@ async function createInitialBlob(dept) {
     contentType: "application/json",
     allowOverwrite: true,
     addRandomSuffix: false,
+    cacheControlMaxAge: 0,
   });
   return { state, etag: blob.etag };
 }
@@ -142,7 +143,13 @@ export async function readTemplatesState({ dept = LEGACY_DEPT } = {}) {
   };
 }
 
-// Whole-library replace: the Plugs page hands back the full list of types and plugs.
+/* Whole-library replace: the Plugs page hands back the full list of types and
+   plugs.
+
+   Every write sets cacheControlMaxAge: 0, as the rest of the app's stores do.
+   Without it the blob is stored with the default month-long cache, so a save
+   would succeed with no error and the next read would still answer with the
+   library as it was before the edit. */
 export async function writeTemplates(dept, payload) {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     const current = await readTemplatesState({ dept });
@@ -154,6 +161,7 @@ export async function writeTemplates(dept, payload) {
         contentType: "application/json",
         allowOverwrite: true,
         addRandomSuffix: false,
+        cacheControlMaxAge: 0,
         ifMatch: current.etag,
       });
       return { state: next, etag: blob.etag };
@@ -171,6 +179,7 @@ export async function writeTemplates(dept, payload) {
     contentType: "application/json",
     allowOverwrite: true,
     addRandomSuffix: false,
+    cacheControlMaxAge: 0,
   });
   return { state: finalState, etag: blob.etag };
 }
