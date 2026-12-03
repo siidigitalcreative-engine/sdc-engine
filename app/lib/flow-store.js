@@ -164,6 +164,8 @@ function normalizeSku(entry = {}) {
     sku: code,
     name: clean(entry.name ?? entry.description, 160),
     ...(Number.isFinite(qty) && qty > 0 ? { qty: Math.round(qty) } : {}),
+    // Where it came from: typed in here, or handed over by the SKU app.
+    ...(entry.via === "sku-app" ? { via: "sku-app" } : {}),
   };
 }
 
