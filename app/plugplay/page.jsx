@@ -649,7 +649,7 @@ function PlugPlayPageInner() {
               const ty = (libs[item.dept]?.types || []).find((t) => t.id === item.type);
               const end = sched[item.id]?.end;
               return {
-                title: item.label, desc: item.desc || "",
+                title: item.title, desc: item.desc || "",
                 priority: item.priority,
                 statusName: st.name || "", statusColor: st.color || "#8E8A96", statusSoft: st.soft || "#ECEBEE",
                 done: item.status === doneStatus,
@@ -710,7 +710,7 @@ function PlugPlayPageInner() {
         {view === "flow" && flow ? (
           <FlowHeader {...{ flow, deptById, doneStatus, saveState, goList, playFlow, pauseFlow, stopFlow, archiveFlow,
             setHistoryOpen, setFlowModal, setConfirm, patchFlow, setView, setListTab,
-            onExportPng: exportPlaybookPng, onSendToLark: sendPlaybookToLark, imgBusy }} />
+            onExportPng: exportPlaybookPng, onSendToLark: sendPlaybookToLark, imgBusy, setExpanded }} />
         ) : (
           <IndexHeader {...{ view, setView, listTab, setListTab, flowsIn, plugAdd, canEditPlugs: lib.canEdit }} />
         )}
@@ -833,7 +833,7 @@ function IndexHeader({ view, setView, listTab, setListTab, flowsIn, plugAdd, can
 }
 
 function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, pauseFlow, stopFlow, archiveFlow,
-  setHistoryOpen, setFlowModal, setConfirm, patchFlow, setView, setListTab, onExportPng, onSendToLark, imgBusy }) {
+  setHistoryOpen, setFlowModal, setConfirm, patchFlow, setView, setListTab, onExportPng, onSendToLark, imgBusy, setExpanded }) {
   const ds = (flow.depts || []).map((d) => deptById[d]).filter(Boolean);
   const steps = stepsOf(flow);
   const done = steps.filter((s) => s.status === doneStatus).length;
@@ -859,6 +859,19 @@ function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, p
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          {/* Show every step's subtasks, or keep them folded away. Switching
+              clears whatever was opened by hand, so the whole board matches. */}
+          <button
+            onClick={() => { setExpanded({}); patchFlow(flow.id, { subtasksOpen: !flow.subtasksOpen }); }}
+            title={flow.subtasksOpen ? "Fold every step's subtasks away" : "Show every step's subtasks"}
+            className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5"
+            style={flow.subtasksOpen
+              ? { background: "var(--col)", color: "var(--text)", border: "1px solid #F0784B" }
+              : { background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
+            {flow.subtasksOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            Subtasks {flow.subtasksOpen ? "open" : "collapsed"}
+          </button>
+
           {/* The whole board as one picture, saved or sent to a Lark group. */}
           <button onClick={onExportPng} disabled={!!imgBusy}
             className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
@@ -1214,7 +1227,11 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
     const dp = deptById[item.dept];
     const ty = (libs[item.dept]?.types || []).find((t) => t.id === item.type);
     const isDone = item.status === doneStatus;
-    const open = !!expanded[item.id];
+    /* The playbook's own setting decides, until someone opens or closes this
+       one step, which is remembered for as long as the board is open. */
+    const open = Object.prototype.hasOwnProperty.call(expanded, item.id)
+      ? !!expanded[item.id]
+      : !!flow.subtasksOpen;
     const people = item.assignees.map((id) => peopleById[id]).filter(Boolean);
     const subDone = item.subtasks.filter((t) => t.done).length;
     const pct = item.subtasks.length ? Math.round((subDone / item.subtasks.length) * 100) : null;
