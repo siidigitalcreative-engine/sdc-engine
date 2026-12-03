@@ -61,6 +61,10 @@ const cleanSubtasks = (items) => (
             done,
             status: status || (done ? "done" : "todo"),
             due: /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : "",
+            // Who is on this step. A step may be someone else's work entirely.
+            assignees: [...new Set(Array.isArray(s?.assignees)
+              ? s.assignees.map(String).map((x) => x.trim()).filter(Boolean)
+              : [])].slice(0, 20),
           };
         })
         .filter((s) => s.title)
@@ -92,6 +96,18 @@ function normalizeTask(task = {}) {
   const statusRaw = String(task.status || "").trim();
   const status = /^[a-z0-9][a-z0-9_-]*$/i.test(statusRaw) ? statusRaw : "todo";
 
+  /* The departments this task sits on. A task saved before this took more than
+     one keeps the single one it had, so nothing needs migrating. The first is
+     the home department and is never dropped. */
+  const departments = (() => {
+    const listed = Array.isArray(task.departments)
+      ? [...new Set(task.departments.map((d) => String(d || "").trim()).filter(Boolean))]
+      : [];
+    if (listed.length) return listed.slice(0, 12);
+    const home = String(task.department || "").trim();
+    return home ? [home] : ["sdc"];
+  })();
+
   const recorded = Number(task.createdAt) > 0 ? Number(task.createdAt) : 0;
   const inferred = recorded ? 0 : inferredCreatedAt(task);
   const createdAt = recorded || inferred;
@@ -102,7 +118,11 @@ function normalizeTask(task = {}) {
     id: String(task.id || `task-${randomUUID()}`),
     title: String(task.title || "Untitled task").trim() || "Untitled task",
     project: String(task.project || "Daily Tasks"),
-    department: String(task.department || "sdc").trim() || "sdc",
+    /* A task can belong to more than one department, so it shows on each of
+       their boards. `department` stays the first one, which is the department
+       it was made in, and is what everything written before this still reads. */
+    department: departments[0],
+    departments,
     // Who made it, so a task can be traced to a member and their department.
     createdBy: String(task.createdBy || "").trim(),
     desc: String(task.desc || ""),
@@ -289,6 +309,13 @@ export function updateTask(existing, data = {}) {
   // The creation date is a record, not something an edit may rewrite.
   const merged = { ...existing, ...data, id: existing.id,
     createdAt: existing.createdAt, createdAtApprox: existing.createdAtApprox };
+
+  /* An edit that names a single department, the way everything did before a
+     task could sit on several, means exactly that one. Without this the old
+     list would survive the merge and quietly win. */
+  if (data.department !== undefined && data.departments === undefined) {
+    merged.departments = [String(data.department || "").trim()].filter(Boolean);
+  }
   const wasDone = existing.status === "done";
   const isDone = merged.status === "done";
   const chosen = validDoneAt(data.doneAt);              // a date set by hand wins
