@@ -5,6 +5,7 @@ import { get, put } from "@vercel/blob";
 import { randomUUID } from "node:crypto";
 
 import { deptBlobPath, LEGACY_DEPT } from "./dept-path";
+import { normalizeTools } from "./tool-links";
 
 // "Plugs" — the ready-made tasks each department keeps and drags into a
 // playbook. Each department owns its own library and its own task types.
@@ -98,6 +99,9 @@ function normalizeTemplate(template, typeIds) {
     priority: PRIORITIES.includes(template?.priority) ? template.priority : "medium",
     duration: normalizeDuration(template?.duration),
     links: normalizeLinks(template?.links),
+    /* The tools this kind of work is normally done in. A step dragged from the
+       plug starts with them, and can drop or add its own afterwards. */
+    tools: normalizeTools(template?.tools),
   };
 }
 
