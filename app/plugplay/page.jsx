@@ -309,6 +309,17 @@ function PlugPlayPageInner() {
     homesRef.current = Object.fromEntries(flows.map((f) => [f.id, f.home || ""]));
   }, [flows]);
 
+  /* A link can point straight at one playbook: /plugplay?flow=<id>. That is
+     how the SKU hand-off and a Lark message reach the thing they made. Done
+     once, as soon as the list has arrived. */
+  const openedFromUrl = useRef(false);
+  useEffect(() => {
+    if (openedFromUrl.current || !flows.length) return;
+    openedFromUrl.current = true;
+    const wanted = new URLSearchParams(window.location.search).get("flow");
+    if (wanted && flows.some((f) => f.id === wanted)) { setCurrentId(wanted); setView("flow"); }
+  }, [flows]);
+
   const loadLibrary = useCallback(async (dept) => {
     if (!dept) return;
     try {
@@ -845,7 +856,12 @@ function PlugPlayPageInner() {
     const renamed = flow.name !== name;
     const isTemplate = !!flowModal.isTemplate;
     const turned = isTemplate !== !!flow.isTemplate;
-    patchFlow(flow.id, { name, desc: flowModal.desc, depts: flowModal.depts, isTemplate, tracksSkus: !!flowModal.tracksSkus },
+    patchFlow(flow.id, {
+      name, desc: flowModal.desc, depts: flowModal.depts, isTemplate,
+      tracksSkus: !!flowModal.tracksSkus,
+      // Only a template can be the one the SKU app copies.
+      skuTemplate: isTemplate && !!flowModal.skuTemplate,
+    },
       {
         verb: turned
           ? (isTemplate ? "made this playbook a template" : "stopped using this playbook as a template")
@@ -1203,6 +1219,10 @@ function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, p
               <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold"
                 style={{ background: "rgba(124,111,240,0.15)", color: "#7C6FF0" }}><BookOpen size={12} /> Template</span>
             )}
+            {flow.skuTemplate && (
+              <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold"
+                style={{ background: "rgba(63,163,122,0.15)", color: "#3FA37A" }}>For new SKUs</span>
+            )}
           </h1>
           <p className="text-sm" style={{ color: "var(--muted)" }}>
             {ds.map((d) => d.name).join(" · ")}{ds.length ? " · " : ""}{steps.length} step{steps.length === 1 ? "" : "s"}
@@ -1210,6 +1230,7 @@ function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, p
               ? ` · started ${fmtDay(flow.startedAt)}, ${fmtTime(new Date(flow.startedAt))}`
               : " · not started — dates below are projected"}
             {flow.pausedAt ? ` · on hold since ${fmtDay(flow.pausedAt)}` : ""}
+            {flow.source?.label ? ` · ${flow.source.label}` : ""}
           </p>
         </div>
 
@@ -1302,7 +1323,7 @@ function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, p
 
           <button onClick={() => setHistoryOpen(true)} title="History — who did what, and when"
             className="tp-ib rounded-xl flex items-center justify-center" style={{ height: 38, width: 38, ...field }}><Clock size={16} /></button>
-          <button onClick={() => setFlowModal({ mode: "edit", name: flow.name, desc: flow.desc, depts: [...(flow.depts || [])], isTemplate: !!flow.isTemplate, tracksSkus: !!flow.tracksSkus })}
+          <button onClick={() => setFlowModal({ mode: "edit", name: flow.name, desc: flow.desc, depts: [...(flow.depts || [])], isTemplate: !!flow.isTemplate, tracksSkus: !!flow.tracksSkus, skuTemplate: !!flow.skuTemplate })}
             className="tp-ib rounded-xl px-3 text-sm font-medium inline-flex items-center gap-2" style={{ height: 38, ...field }}><Pencil size={15} /> Playbook details</button>
           <button onClick={archiveFlow} title={flow.archived ? "Take out of the archive" : "Archive — keeps it, out of the way"}
             className="tp-ib rounded-xl flex items-center justify-center" style={{ height: 38, width: 38, ...field }}>{flow.archived ? <RotateCcw size={16} /> : <Archive size={16} />}</button>
@@ -1634,8 +1655,8 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         // target can't see.
         <div key={item.id} data-idx={i} draggable={!item.restricted}
           onDragStart={(e) => { if (e.target.closest("input,select,textarea,a,button")) { e.preventDefault(); return; } setDrag({ kind: "item", id: item.id }); }}
-          onDragEnd={() => setDrag(null)} className="flex items-center gap-3 group"
-          style={{ padding: "18px 4px 12px 68px", cursor: "grab", opacity: drag?.id === item.id ? 0.35 : 1 }}>
+          onDragEnd={() => setDrag(null)} className="flex items-center gap-3 group tp-sec"
+          style={{ padding: "18px 4px 12px", cursor: "grab", opacity: drag?.id === item.id ? 0.35 : 1 }}>
           <span className="shrink-0 flex justify-center" style={{ width: 30, color: "var(--faint)" }}><GripVertical size={15} /></span>
 
           {/* Fold this section away. Remembered for this person only. */}
@@ -1678,7 +1699,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
             <span className="rounded-full px-2 py-0.5 text-[10.5px] font-bold whitespace-nowrap"
               style={{ border: "1px solid rgba(229,62,48,.35)", color: "#F0784B", background: "rgba(229,62,48,.08)" }}>alongside</span>
           )}
-          <span className="flex-1 min-w-[18px]" style={{ height: 1, background: "var(--border)" }} />
+          <span className="tp-sec-line flex-1 min-w-[18px]" style={{ height: 1, background: "var(--border)" }} />
 
           {manages && !item.restricted && (
             <>
@@ -1687,21 +1708,21 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                 mode: item.access?.mode === "chosen" ? "chosen" : "all",
                 depts: [...(item.access?.depts || [])], people: [...(item.access?.people || [])],
               })}
-                title="Who can see this section" className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg opacity-0 group-hover:opacity-100"
+                title="Who can see this section" className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg tp-tool"
                 style={{ color: chosen ? "#E0A93C" : "var(--text-2)" }}><Users size={14} /></button>
               {!item.lock?.on && (
                 <button onClick={() => setPinModal({ mode: "manage", flowId: flow.id, sectionId: item.id, label: item.label, canManage: true })}
-                  title="Lock this section with a PIN" className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg opacity-0 group-hover:opacity-100"
+                  title="Lock this section with a PIN" className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg tp-tool"
                   style={{ color: "var(--text-2)" }}><Lock size={14} /></button>
               )}
             </>
           )}
 
           {!item.restricted && (
-            <button onClick={() => setSectionModal({ mode: "edit", section: { ...item } })} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg opacity-0 group-hover:opacity-100" style={{ color: "var(--text-2)" }}><Pencil size={14} /></button>
+            <button onClick={() => setSectionModal({ mode: "edit", section: { ...item } })} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg tp-tool" style={{ color: "var(--text-2)" }}><Pencil size={14} /></button>
           )}
           {!item.restricted && (
-            <button onClick={() => askRemove(item)} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg opacity-0 group-hover:opacity-100" style={{ color: "#E5536E" }}><Trash2 size={14} /></button>
+            <button onClick={() => askRemove(item)} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg tp-tool" style={{ color: "#E5536E" }}><Trash2 size={14} /></button>
           )}
         </div>
       );
@@ -1748,9 +1769,9 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
     };
     return (
       <div onClick={reason === "restricted" ? undefined : open}
-        className="flex items-center gap-2.5 rounded-2xl px-4 py-3 text-xs font-medium"
+        className="tp-strip flex items-center gap-2.5 rounded-2xl px-4 py-3 text-xs font-medium"
         style={{
-          marginLeft: 68, marginBottom: ROW_GAP,
+          marginBottom: ROW_GAP,
           border: `1px ${reason === "folded" ? "solid" : "dashed"} var(--border)`,
           color: "var(--muted)",
           background: reason === "restricted" ? "transparent" : "var(--col)",
@@ -2035,7 +2056,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
           .sort((a, b) => a.getTime() - b.getTime())[0];
 
         const lanes = (
-          <div style={fanned
+          <div className={fanned ? "tp-stage" : undefined} style={fanned
             ? { display: "flex", gap: 14, alignItems: "flex-start", overflowX: "auto" }
             : undefined}>
             {stage.lanes.map((lane) => {
@@ -2045,7 +2066,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
               const sec = lane.section;
               const away = sec && (sec.restricted ? "restricted" : sec.locked ? "locked" : collapsed[sec.id] ? "folded" : "");
               return (
-              <div key={lane.section?.id || `lane${lane.index}`}
+              <div key={lane.section?.id || `lane${lane.index}`} className={fanned ? "tp-stage-lane" : undefined}
                 style={fanned ? { flex: "1 1 0", minWidth: 300 } : undefined}>
                 {lane.section && sectionRow(lane.section, lane.index, stage.lanes.length)}
                 {away ? laneStrip(sec, away, lane.steps.length) : (<>
@@ -2893,6 +2914,22 @@ function FlowModal({ data, setData, departments, flows, onClose, onSave, onCopyA
               <span className="block text-xs mt-0.5 leading-snug" style={{ color: "var(--muted)" }}>
                 This playbook itself moves to the Templates list and stops counting as work in progress.
                 Untick it to bring it back.
+              </span>
+            </span>
+          </label>
+        )}
+
+        {/* Which template the SKU app copies when a container is announced. */}
+        {!isNew && data.isTemplate && (
+          <label className="flex items-start gap-2.5 rounded-xl px-3 py-2.5 cursor-pointer"
+            style={{ background: "var(--col)", border: `1px solid ${data.skuTemplate ? "rgba(63,163,122,.5)" : "var(--border)"}` }}>
+            <input type="checkbox" className="mt-0.5" checked={!!data.skuTemplate}
+              onChange={(e) => setData((d) => ({ ...d, skuTemplate: e.target.checked }))} />
+            <span>
+              <span className="block text-sm font-medium" style={{ color: "var(--text)" }}>Use this one for new SKUs from the SKU app</span>
+              <span className="block text-xs mt-0.5 leading-snug" style={{ color: "var(--muted)" }}>
+                When a container is announced with new items, a copy of this template is made and its SKUs filled in.
+                If more than one template is marked, the most recently edited one is used.
               </span>
             </span>
           </label>
