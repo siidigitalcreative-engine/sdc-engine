@@ -104,6 +104,9 @@ function normalizeFlow(flow = {}) {
     /* Whether a step shows its subtasks without being opened. Off by default,
        so a long playbook stays readable; on, every step is expanded. */
     ...(flow.subtasksOpen ? { subtasksOpen: true } : {}),
+    /* Some playbooks are a checklist rather than a schedule, so the projected
+       dates can be put away on the board and in the exported picture. */
+    ...(flow.hideDates ? { hideDates: true } : {}),
     ...(flow.archived ? { archived: true } : {}),
     ...(flow.deleted ? { deleted: true } : {}),
     ...(stamp(flow.deletedAt) ? { deletedAt: stamp(flow.deletedAt) } : {}),
