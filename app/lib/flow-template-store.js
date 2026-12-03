@@ -61,6 +61,14 @@ export function normalizeDuration(duration) {
   return { value, unit, max };
 }
 
+/* Optional. An explicit "" means no priority at all and the pill is left off;
+   anything unrecognised still lands on medium, so everything saved before this
+   keeps the priority it had. */
+export function normalizePriority(priority) {
+  if (PRIORITIES.includes(priority)) return priority;
+  return priority === "" ? "" : "medium";
+}
+
 export function normalizeLinks(links) {
   return (Array.isArray(links) ? links : [])
     .map((link) => ({
@@ -96,7 +104,7 @@ function normalizeTemplate(template, typeIds) {
     type: typeIds.has(type) ? type : "",
     desc: multiline(template?.desc, 1000),
     notes: multiline(template?.notes, 2000),
-    priority: PRIORITIES.includes(template?.priority) ? template.priority : "medium",
+    priority: normalizePriority(template?.priority),
     duration: normalizeDuration(template?.duration),
     links: normalizeLinks(template?.links),
     /* The tools this kind of work is normally done in. A step dragged from the
