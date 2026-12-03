@@ -67,9 +67,39 @@ function normalizeStep(step = {}) {
   };
 }
 
+/* Who may see a section's work.
+
+   "all" is how every section starts and how every section saved before this
+   behaves: anyone who can open the playbook sees it. "chosen" closes it to the
+   department that owns it, plus whatever other departments and people are
+   named here. An admin always sees everything. */
+function normalizeAccess(access = {}) {
+  const mode = access?.mode === "chosen" ? "chosen" : "all";
+  if (mode === "all") return { mode: "all", depts: [], people: [] };
+  return {
+    mode,
+    depts: [...new Set((Array.isArray(access.depts) ? access.depts : []).filter(isValidDeptId).map(String))].slice(0, 20),
+    people: [...new Set((Array.isArray(access.people) ? access.people : [])
+      .map((x) => String(x || "").trim()).filter(Boolean))].slice(0, 60),
+  };
+}
+
+/* The PIN on a locked section. `pin` is the salted hash, never the code, and
+   it is stripped before a playbook is sent to a browser. */
+function normalizeLock(lock) {
+  const pin = String(lock?.pin || "").trim();
+  if (!pin) return null;
+  return {
+    pin: pin.slice(0, 200),
+    by: String(lock?.by || "").slice(0, 40),
+    at: stamp(lock?.at) || Date.now(),
+  };
+}
+
 // A divider is a label only: it groups the steps under it so everyone can see
 // where the work hands over.
 function normalizeSection(section = {}) {
+  const lock = normalizeLock(section.lock);
   return {
     kind: "section",
     id: String(section.id || id("sec")),
@@ -79,6 +109,8 @@ function normalizeSection(section = {}) {
        sections marked this way sit side by side and all start together; the
        next unmarked section closes the band and waits for the slowest lane. */
     ...(section.alongside ? { alongside: true } : {}),
+    access: normalizeAccess(section.access),
+    ...(lock ? { lock } : {}),
   };
 }
 
