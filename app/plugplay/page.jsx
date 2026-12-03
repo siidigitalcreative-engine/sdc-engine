@@ -1253,6 +1253,7 @@ function PlugsPage({ meta, tplDept, setTplDept, lib, tplFilter, setTplFilter, ty
             {lib.types.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>
           <select value={t.priority} disabled={!lib.canEdit} onChange={(e) => plugSet(t.id, { priority: e.target.value })} className="rounded-lg px-3 py-2 text-sm outline-none" style={field}>
+            <option value="">No priority</option>
             {PRIORITIES.map((p) => <option key={p} value={p}>{PRI[p].name}</option>)}
           </select>
           <span className="flex gap-2 items-center flex-wrap">
@@ -1465,14 +1466,19 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
 
             <div className="flex items-start gap-2">
               <span className="mt-0.5 shrink-0" style={{ color: "var(--faint)", cursor: "grab" }}><GripVertical size={16} /></span>
-              <Chip color={PRI[item.priority].color} soft={PRI[item.priority].soft}>{PRI[item.priority].name}</Chip>
+              {/* Optional: a step with no priority set simply has no pill. */}
+              {PRI[item.priority] && (
+                <Chip color={PRI[item.priority].color} soft={PRI[item.priority].soft}>{PRI[item.priority].name}</Chip>
+              )}
               <span className="ml-auto flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
                 <button onClick={() => setStepModal({ mode: "edit", step: JSON.parse(JSON.stringify(item)) })} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg" style={{ color: "var(--text-2)" }}><Pencil size={14} /></button>
                 <button onClick={() => askRemove(item)} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg" style={{ color: "#E5536E" }}><Trash2 size={14} /></button>
               </span>
             </div>
 
-            <div className="pl-6">
+            {/* The pill sat right on top of the title, so the title block
+                keeps its own distance from whatever is above it. */}
+            <div className="pl-6 mt-2">
               <p className="text-[14.5px] font-semibold leading-snug" style={{ color: "var(--text)", textDecoration: isDone ? "line-through" : "none" }}>{item.title || "Untitled step"}</p>
               {desc && <p className="text-xs leading-relaxed mt-1 line-clamp-2" style={{ color: "var(--muted)" }}>{desc}</p>}
 
@@ -1794,7 +1800,7 @@ function PlugLibrary({ meta, paletteDept, setPaletteDept, libs, query, setQuery,
               </div>
               <div className="flex items-center gap-2 flex-wrap mt-2.5">
                 {ty && <Chip outline>{ty.name}</Chip>}
-                <Chip color={PRI[tpl.priority].color} soft={PRI[tpl.priority].soft}>{PRI[tpl.priority].name}</Chip>
+                {PRI[tpl.priority] && <Chip color={PRI[tpl.priority].color} soft={PRI[tpl.priority].soft}>{PRI[tpl.priority].name}</Chip>}
                 <Chip><Clock size={11} /> {fmtDuration(tpl.duration)}</Chip>
                 {(tpl.tools || []).map((t, ti) => <ToolChip key={ti} tool={t} />)}
               </div>
@@ -1863,8 +1869,9 @@ function StepModal({ data, departments, libs, loadLibrary, statuses, people, onC
             <select value={step.status} onChange={(e) => set({ status: e.target.value })} className="mt-1 w-full rounded-lg px-3 py-2 text-sm outline-none" style={field}>
               {statuses.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select></label>
-          <label className="block"><span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Priority</span>
+          <label className="block"><span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Priority <span style={{ opacity: 0.7 }}>· optional</span></span>
             <select value={step.priority} onChange={(e) => set({ priority: e.target.value })} className="mt-1 w-full rounded-lg px-3 py-2 text-sm outline-none" style={field}>
+              <option value="">No priority</option>
               {PRIORITIES.map((p) => <option key={p} value={p}>{PRI[p].name}</option>)}
             </select></label>
           <label className="block">
