@@ -922,8 +922,10 @@ function PlugPlayPageInner() {
       stamp: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
       /* Only while the link is on. A link to a playbook whose sharing is off
          would hand whoever opened it the "not available" page. */
+      /* The link carries the same view as the picture it travels with, so
+         whoever opens it sees the board they were just shown. */
       shareUrl: flow.share?.enabled && flow.share.token && typeof window !== "undefined"
-        ? `${window.location.origin}/public/playbook/${flow.share.token}`
+        ? `${window.location.origin}/public/playbook/${flow.share.token}?view=${mode === "screen" ? "screen" : "all"}`
         : "",
     };
   };
@@ -2354,10 +2356,11 @@ function ShareModal({ flow, canShare, onClose, run, busy }) {
 
         {share.enabled && (
           <div className="space-y-2">
-            <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>What the link shows</span>
+            <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>What this link shows</span>
             {[
               ["all", "Every card", "Every section opens, apart from the ones kept to certain people."],
               ["screen", "As it looks now", "Sections you have folded away stay closed, as they are on your board."],
+
             ].map(([id, title, hint]) => (
               <label key={id} className="flex items-start gap-2.5 rounded-xl px-3 py-2.5 cursor-pointer"
                 style={{ background: "var(--col)", border: `1px solid ${(share.mode || "all") === id ? "rgba(229,62,48,.35)" : "var(--border)"}` }}>
@@ -2369,6 +2372,12 @@ function ShareModal({ flow, canShare, onClose, run, busy }) {
                 </span>
               </label>
             ))}
+            <p className="text-xs leading-relaxed" style={{ color: "var(--muted)" }}>
+              A link sent to Lark beside a picture shows whatever that picture showed, so the two always agree.
+              This choice is for the plain link above. Folding is tidiness either way: a section kept to chosen
+              people, or held behind a PIN, stays out of the page whichever view is open.
+            </p>
+
             {share.mode === "screen" && canShare && (
               <button onClick={() => run({ mode: "screen" })} disabled={busy}
                 className="tp-ib rounded-lg px-3 py-1.5 text-xs font-medium" style={{ color: "var(--text-2)" }}>
