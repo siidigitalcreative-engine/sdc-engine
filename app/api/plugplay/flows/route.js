@@ -62,6 +62,7 @@ export async function POST(request) {
     const body = await request.json();
 
     let items = Array.isArray(body.items) ? body.items : [];
+    let tracksSkus = body.tracksSkus === true;
     if (body.from) {
       // The one being copied may belong to another department's file.
       const fromId = String(body.from);
@@ -74,6 +75,9 @@ export async function POST(request) {
         return json({ error: "That playbook does not involve your department." }, 403);
       }
       items = source.items;
+      // A copy covers products if the original did, but starts with none of
+      // its own: it is a fresh run, usually for a different product.
+      if (source.tracksSkus) tracksSkus = true;
     }
 
     let flow = createFlow({
@@ -84,6 +88,8 @@ export async function POST(request) {
       createdBy: actor.id,
       // Making a pattern out of an existing playbook rather than a job.
       isTemplate: body.isTemplate === true,
+      ...(tracksSkus ? { tracksSkus: true } : {}),
+      skus: Array.isArray(body.skus) ? body.skus : [],
     });
     flow = appendEvent(flow, {
       verb: flow.isTemplate ? "created the template" : "created the playbook", kind: "run",
