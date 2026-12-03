@@ -624,7 +624,11 @@ function PlugPlayPageInner() {
   /* Everything the renderer draws, worked out here where the people, statuses
      and plug types are already in hand. The library on the side is not part of
      the playbook, so it is left out: just the title, its details, and the flow. */
-  const imagePayload = useCallback(() => {
+  /* Not a hook: this sits below the loading return, and it is only ever called
+     from a click, so there is nothing to memoise. Making it one put a hook
+     after an early return, which React counts as a changed hook order and
+     refuses to render. */
+  const imagePayload = () => {
     if (!flow) return null;
     const sched = scheduleItems(flow);
     const person = (id) => peopleById[id];
@@ -664,7 +668,7 @@ function PlugPlayPageInner() {
       },
       stamp: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
     };
-  }, [flow, deptById, peopleById, statusById, libs, doneStatus]);
+  };
 
   const exportPlaybookPng = async () => {
     const payload = imagePayload();
