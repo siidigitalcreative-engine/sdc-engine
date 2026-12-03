@@ -38,12 +38,18 @@ const PRI = {
   high: { name: "High", color: "#F0738C" },
 };
 
-export async function getPublicPlaybook(token) {
+/* `view` overrides what the link normally shows: "all" opens every section,
+   "screen" leaves the folded ones closed. It is how a link sent beside a
+   picture shows the same board as the picture. It can only change which
+   sections are folded away: a section kept to chosen people, or held behind a
+   PIN, is left out whatever is asked for. */
+export async function getPublicPlaybook(token, view) {
   const hit = await getSharedFlow(token);
   if (!hit) return null;
   const { flow } = hit;
 
-  const closed = flow.share?.mode === "screen" ? new Set(flow.share.folded || []) : new Set();
+  const mode = view === "all" || view === "screen" ? view : (flow.share?.mode || "all");
+  const closed = mode === "screen" ? new Set(flow.share.folded || []) : new Set();
 
   // Only what the cards actually refer to is looked up.
   const [departments, members, statuses] = await Promise.all([
