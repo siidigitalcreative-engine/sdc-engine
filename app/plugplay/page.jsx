@@ -813,7 +813,11 @@ function PlugPlayPageInner() {
      from a click, so there is nothing to memoise. Making it one put a hook
      after an early return, which React counts as a changed hook order and
      refuses to render. */
-  const imagePayload = () => {
+  /* `mode` decides which board is drawn. "all" opens everything this person
+     may read, however their own screen is set. "screen" draws what is actually
+     in front of them: a section they have folded away, or one they have not
+     unlocked, comes out as the same closed strip it is on the board. */
+  const imagePayload = (mode = "all") => {
     if (!flow) return null;
     const sched = scheduleItems(flow);
     const person = (id) => peopleById[id];
@@ -840,10 +844,16 @@ function PlugPlayPageInner() {
         stages: (() => {
           let n = 0;   // numbered through the playbook, the same way the board does
           return stagesOf(flow).map((stage) => ({
-          lanes: stage.lanes.map((lane) => ({
-            label: lane.section?.label || "",
-            color: lane.section?.dept ? (deptById[lane.section.dept]?.color || "") : "",
-            alongside: !!lane.section?.alongside,
+          lanes: stage.lanes.map((lane) => {
+          const sec = lane.section;
+          const away = mode !== "screen" || !sec ? ""
+            : sec.restricted ? "restricted" : sec.locked ? "locked" : collapsed[sec.id] ? "folded" : "";
+          return {
+            label: sec?.label || "",
+            color: sec?.dept ? (deptById[sec.dept]?.color || "") : "",
+            alongside: !!sec?.alongside,
+            // Drawn as one closed strip instead of its cards.
+            folded: away ? { count: lane.steps.length, reason: away } : null,
             rows: rowsOf(lane.steps).map((row) => { n += 1; return row.map(({ item }, k) => {
               /* A card from a section this person may not read keeps its place
                  and its number in the picture, and says only that. */
@@ -874,7 +884,8 @@ function PlugPlayPageInner() {
                 })),
               };
             }); }),
-          })),
+          };
+          }),
           }));
         })(),
       },
@@ -882,8 +893,8 @@ function PlugPlayPageInner() {
     };
   };
 
-  const exportPlaybookPng = async () => {
-    const payload = imagePayload();
+  const exportPlaybookPng = async (mode = "all") => {
+    const payload = imagePayload(mode);
     if (!payload) return;
     setImgBusy("png");
     setErr("");
@@ -907,8 +918,8 @@ function PlugPlayPageInner() {
     }
   };
 
-  const sendPlaybookToLark = () => {
-    const payload = imagePayload();
+  const sendPlaybookToLark = (mode = "all") => {
+    const payload = imagePayload(mode);
     if (!payload) return;
     openLarkSend("/api/lark/playbook-image", payload, { label: flow.name || "this playbook" });
   };
@@ -1059,6 +1070,27 @@ function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, p
   const ds = (flow.depts || []).map((d) => deptById[d]).filter(Boolean);
   const steps = stepsOf(flow);
   const done = steps.filter((s) => s.status === doneStatus).length;
+
+  /* Which board goes in the picture. The same two choices whether it is being
+     saved or sent, so there is one thing to learn rather than two. */
+  const [picMenu, setPicMenu] = useState("");
+  const pictureMenu = (pick) => (
+    <>
+      <span onClick={() => setPicMenu("")} style={{ position: "fixed", inset: 0, zIndex: 20 }} />
+      <span className="absolute left-0 top-full mt-1.5 rounded-xl py-1 overflow-hidden"
+        style={{ zIndex: 21, width: 248, background: "var(--card)", border: "1px solid var(--border)", boxShadow: "0 12px 34px rgba(0,0,0,.4)" }}>
+        {[
+          ["all", "Every card", "Opens every section, however your own board is set."],
+          ["screen", "As it looks now", "Sections you have folded away, or not unlocked, stay closed."],
+        ].map(([id, title, hint]) => (
+          <button key={id} onClick={() => { setPicMenu(""); pick(id); }} className="tp-ib w-full text-left px-3 py-2">
+            <span className="block text-sm font-medium" style={{ color: "var(--text)" }}>{title}</span>
+            <span className="block text-xs mt-0.5 leading-snug" style={{ color: "var(--muted)" }}>{hint}</span>
+          </button>
+        ))}
+      </span>
+    </>
+  );
   const pct = steps.length ? Math.round((done / steps.length) * 100) : 0;
   const state = runState(flow);
 
@@ -1106,17 +1138,25 @@ function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, p
             <Clock size={14} /> Dates {flow.hideDates ? "hidden" : "shown"}
           </button>
 
-          {/* The whole board as one picture, saved or sent to a Lark group. */}
-          <button onClick={onExportPng} disabled={!!imgBusy}
-            className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
-            style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
-            <ImageIcon size={14} /> {imgBusy === "png" ? "Rendering…" : "Export PNG"}
-          </button>
-          <button onClick={onSendToLark} disabled={!!imgBusy}
-            className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
-            style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
-            <Send size={14} /> Send to Lark
-          </button>
+          {/* The whole board as one picture, saved or sent to a Lark group.
+              Either the whole thing, or the board as it looks right now. */}
+          <span className="relative">
+            <button onClick={() => setPicMenu(picMenu === "png" ? "" : "png")} disabled={!!imgBusy}
+              className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
+              style={{ background: "var(--card)", color: "var(--text-2)", border: `1px solid ${picMenu === "png" ? "#F0784B" : "var(--border)"}` }}>
+              <ImageIcon size={14} /> {imgBusy === "png" ? "Rendering…" : "Export PNG"} <ChevronDown size={12} />
+            </button>
+            {picMenu === "png" && pictureMenu((mode) => onExportPng(mode))}
+          </span>
+
+          <span className="relative">
+            <button onClick={() => setPicMenu(picMenu === "lark" ? "" : "lark")} disabled={!!imgBusy}
+              className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
+              style={{ background: "var(--card)", color: "var(--text-2)", border: `1px solid ${picMenu === "lark" ? "#F0784B" : "var(--border)"}` }}>
+              <Send size={14} /> Send to Lark <ChevronDown size={12} />
+            </button>
+            {picMenu === "lark" && pictureMenu((mode) => onSendToLark(mode))}
+          </span>
 
           {/* Run controls stay on one line at every width. */}
           <span className="flex items-center gap-2.5 shrink-0 flex-nowrap">
