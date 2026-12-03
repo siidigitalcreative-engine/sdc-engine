@@ -46,7 +46,7 @@ export function buildTaskImage(task = {}) {
   if (progress !== null) bodyH += 50;   // progress bar
   if (descLinesArr.length) bodyH += 26 + descVisualLines * 22 + 8;
   if (tags.length) bodyH += 30 + 32;
-  if (subtasks.length) bodyH += 30 + subtasks.length * 26 + 6;
+  if (subtasks.length) bodyH += 30 + subtasks.length * 30 + 6;
   if (departments.length > 1) bodyH += 30 + 30 + 6;
   if (assignees.length) bodyH += 30 + 46;
   bodyH += 28;                          // bottom pad
@@ -133,13 +133,13 @@ export function buildTaskImage(task = {}) {
           <div style={{ display: "flex", flexDirection: "column", marginBottom: 20 }}>
             <div style={{ display: "flex", fontSize: 11, letterSpacing: 1, fontWeight: 700, color: "#A2A6B0", marginBottom: 8 }}>SUBTASKS · {subDone}/{subtasks.length}</div>
             {subtasks.map((s, i) => (
-              <div key={i} style={{ display: "flex", alignItems: "center", marginBottom: 6 }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 16, height: 16, borderRadius: 4, marginRight: 10, backgroundColor: s.done ? "#3FA37A" : "#ffffff", border: s.done ? "1px solid #3FA37A" : "1.5px solid #C9CBD2" }}>
+              <div key={i} style={{ display: "flex", alignItems: "center", marginBottom: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 18, height: 18, borderRadius: 5, marginRight: 11, backgroundColor: s.done ? "#3FA37A" : "#ffffff", border: s.done ? "1px solid #3FA37A" : "1.5px solid #C9CBD2" }}>
                   {s.done ? (
-                    <svg width="11" height="11" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" fill="none" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                    <svg width="12" height="12" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" fill="none" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></svg>
                   ) : null}
                 </div>
-                <div style={{ display: "flex", flex: 1, fontSize: 14, color: s.done ? "#AEB1BA" : "#3A3743", textDecoration: s.done ? "line-through" : "none" }}>{String(s.title || "").slice(0, 70)}</div>
+                <div style={{ display: "flex", flex: 1, fontSize: 17, fontWeight: 700, color: s.done ? "#AEB1BA" : "#1F2430", textDecoration: s.done ? "line-through" : "none" }}>{String(s.title || "").slice(0, 52)}</div>
 
                 {/* who is on this step, where it is someone's in particular */}
                 {Array.isArray(s.assignees) && s.assignees.length ? (
