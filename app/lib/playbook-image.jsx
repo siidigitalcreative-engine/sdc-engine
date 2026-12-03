@@ -13,6 +13,8 @@ const W_MIN = 920;
 const LANE_MIN = 300;           // a lane never gets narrower than this
 const LANE_GAP = 16;
 const BAND_PAD = 14;
+const RAIL = 38;                // the numbered circle and the line under it
+const DOT = 26;
 
 /* The board is dark on screen, so the picture is too: a light export of a dark
    board looks like a different product. */
@@ -102,14 +104,15 @@ export function buildPlaybookImage(payload = {}) {
   const contentW = Math.max(
     W_MIN - PAD * 2,
     widestFan > 1
-      ? widestFan * LANE_MIN + (widestFan - 1) * LANE_GAP + BAND_PAD * 2
+      ? widestFan * (LANE_MIN + RAIL) + (widestFan - 1) * LANE_GAP + BAND_PAD * 2
       : 0
   );
   const W = contentW + PAD * 2;
 
+  // What a card gets, once its rail has taken its share.
   const laneWidth = (count) => (count > 1
-    ? Math.floor((contentW - BAND_PAD * 2 - (count - 1) * LANE_GAP) / count)
-    : contentW);
+    ? Math.floor((contentW - BAND_PAD * 2 - (count - 1) * LANE_GAP) / count) - RAIL
+    : contentW - RAIL);
 
   /* ---- height ---- */
   const titleLines = linesFor(flow.name || "Playbook", 30, contentW);
@@ -228,10 +231,33 @@ export function buildPlaybookImage(payload = {}) {
     );
   };
 
+  /* The rail the board draws: a numbered circle per step with a line running
+     down to the next one, so the order reads at a glance. */
+  const rail = (step, cardH, isLast) => (
+    <div style={{
+      display: "flex", flexDirection: "column", alignItems: "center",
+      width: RAIL, flexShrink: 0, marginRight: 0,
+    }}>
+      <div style={{
+        display: "flex", alignItems: "center", justifyContent: "center",
+        width: DOT, height: DOT, borderRadius: DOT / 2, flexShrink: 0,
+        backgroundColor: step.done ? (step.statusColor || "#3FA37A") : C.card,
+        border: `2px solid ${step.statusColor || C.muted}`,
+      }}>
+        <div style={{ display: "flex", fontSize: 11, fontWeight: 700, color: step.done ? "#fff" : (step.statusColor || C.muted) }}>
+          {step.no || ""}
+        </div>
+      </div>
+      {!isLast ? (
+        <div style={{ display: "flex", width: 2, height: Math.max(0, cardH - DOT + 10), backgroundColor: C.border }} />
+      ) : null}
+    </div>
+  );
+
   const laneBlock = (lane, width, key) => (
-    <div key={key} style={{ display: "flex", flexDirection: "column", width, flexShrink: 0 }}>
+    <div key={key} style={{ display: "flex", flexDirection: "column", width: width + RAIL, flexShrink: 0 }}>
       {lane.label ? (
-        <div style={{ display: "flex", alignItems: "center", height: 30 }}>
+        <div style={{ display: "flex", alignItems: "center", height: 30, paddingLeft: RAIL }}>
           {lane.color ? (
             <div style={{ display: "flex", width: 9, height: 9, borderRadius: 5, backgroundColor: lane.color, marginRight: 8 }} />
           ) : null}
@@ -240,7 +266,12 @@ export function buildPlaybookImage(payload = {}) {
           </div>
         </div>
       ) : null}
-      {(lane.steps || []).map((step, si) => stepCard(step, width, si))}
+      {(lane.steps || []).map((step, si) => (
+        <div key={si} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}>
+          {rail(step, stepHeight(step, width), si === (lane.steps || []).length - 1)}
+          {stepCard(step, width, si)}
+        </div>
+      ))}
     </div>
   );
 
@@ -257,7 +288,10 @@ export function buildPlaybookImage(payload = {}) {
         {[
           (flow.depts || []).map((d) => d.name).join(" · "),
           `${stages.reduce((n, s) => n + (s.lanes || []).reduce((m, l) => m + (l.steps || []).length, 0), 0)} steps`,
-          flow.state === "running" ? "running" : flow.state === "paused" ? "on hold" : "not started — dates are projected",
+          // with the dates put away there is nothing to call projected
+          flow.state === "running" ? "running"
+            : flow.state === "paused" ? "on hold"
+              : flow.hideDates ? "not started" : "not started — dates are projected",
           payload.stamp ? `as of ${payload.stamp}` : "",
         ].filter(Boolean).join(" · ")}
       </div>
