@@ -88,7 +88,7 @@ function chipRows(labels, width) {
 function stepHeight(step, width) {
   const inner = width - 28;                         // inside the card's padding
   let h = 12;                                       // top padding
-  h += CHIP_H + 7;                                  // priority pill and its gap
+  if (PRI[step.priority]) h += CHIP_H + 8;          // the pill and the gap under it, when there is one
   h += linesFor(step.title, 15, inner) * 21;        // title
   if (step.desc) h += 4 + Math.min(2, linesFor(step.desc, 12, inner)) * 17;
 
@@ -189,7 +189,7 @@ export function buildPlaybookImage(payload = {}) {
   );
 
   const stepCard = (step, width, key) => {
-    const pri = PRI[step.priority] || PRI.medium;
+    const pri = PRI[step.priority] || null;         // optional: no priority, no pill
     const inner = width - 28;
     return (
       <div key={key} style={{
@@ -197,10 +197,10 @@ export function buildPlaybookImage(payload = {}) {
         border: "1px solid #2E2B35", borderRadius: 14, backgroundColor: "#1B191F",
         paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 12,
       }}>
-        <div style={{ display: "flex" }}>{chip(pri.name, pri.color, pri.soft, "p")}</div>
+        {pri ? <div style={{ display: "flex" }}>{chip(pri.name, pri.color, pri.soft, "p")}</div> : null}
 
         <div style={{
-          display: "flex", fontSize: 15, fontWeight: 700, marginTop: 7, lineHeight: 1.35,
+          display: "flex", fontSize: 15, fontWeight: 700, marginTop: pri ? 8 : 0, lineHeight: 1.35,
           color: step.done ? C.faint : C.text,
           textDecoration: step.done ? "line-through" : "none",
         }}>{step.title || "Untitled step"}</div>
