@@ -20,7 +20,7 @@ const ROW_GAP = 12;
 /* What one card gets when several share a row. Each still carries its own
    numbered rail, so that comes out of the width too. */
 const rowCardWidth = (laneWidth, count) => (count > 1
-  ? Math.floor((laneWidth + RAIL - (count - 1) * ROW_GAP) / count) - RAIL
+  ? Math.floor((laneWidth - (count - 1) * ROW_GAP) / count)
   : laneWidth);
 
 /* The board is dark on screen, so the picture is too: a light export of a dark
@@ -284,7 +284,7 @@ export function buildPlaybookImage(payload = {}) {
           <div key={ri} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}>
             {row.map((step, k) => (
               <div key={k} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0, marginRight: k === row.length - 1 ? 0 : ROW_GAP }}>
-                {rail(step, stepHeight(step, cw), last || k > 0)}
+                {k === 0 ? rail(step, stepHeight(step, cw), last) : null}
                 {stepCard(step, cw, k)}
               </div>
             ))}
