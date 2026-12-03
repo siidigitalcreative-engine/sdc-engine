@@ -16,6 +16,7 @@ const BAND_PAD = 14;
 const RAIL = 38;                // the numbered circle and the line under it
 const DOT = 26;
 const ROW_GAP = 10;   // the same gap the rows have top to bottom
+const STRIP_H = 44;   // a section drawn closed rather than card by card
 
 /* What one card gets when several share a row. Each still carries its own
    numbered rail, so that comes out of the width too. */
@@ -141,6 +142,8 @@ export function buildPlaybookImage(payload = {}) {
     const width = laneWidth(lanes.length);
     const tallest = lanes.reduce((tall, lane) => {
       let h = lane.label ? 30 : 0;
+      // A closed section is one strip, whatever is inside it.
+      if (lane.folded) return Math.max(tall, h + STRIP_H + 10);
       (lane.rows || []).forEach((row) => {
         const cw = rowCardWidth(width, row.length);
         // a row is as tall as its tallest card
@@ -304,6 +307,30 @@ export function buildPlaybookImage(payload = {}) {
     </div>
   );
 
+  /* A section drawn closed: what the board shows in place of its cards when
+     it is folded away, locked, or not this person's to read. */
+  const foldedStrip = (folded, width) => {
+    const n = Number(folded.count) || 0;
+    const tasks = `${n} ${n === 1 ? "task" : "tasks"}`;
+    const text = folded.reason === "locked" ? `${tasks}, locked`
+      : folded.reason === "restricted" ? `${tasks}, restricted`
+        : `${tasks}, hidden in this view`;
+    return (
+      <div style={{
+        display: "flex", alignItems: "center", flexShrink: 0,
+        marginLeft: RAIL, width, height: STRIP_H, marginBottom: 10,
+        borderRadius: 14, border: "1px dashed " + C.border, backgroundColor: C.card,
+        paddingLeft: 14, paddingRight: 14,
+      }}>
+        <svg width="13" height="13" viewBox="0 0 24 24" style={{ marginRight: 9 }}>
+          <rect x="3" y="11" width="18" height="11" rx="2" fill="none" stroke={C.muted} strokeWidth="2" />
+          <path d="M7 11V7a5 5 0 0 1 10 0v4" fill="none" stroke={C.muted} strokeWidth="2" />
+        </svg>
+        <div style={{ display: "flex", fontSize: 12, fontWeight: 600, color: C.muted }}>{text}</div>
+      </div>
+    );
+  };
+
   const laneBlock = (lane, width, key) => (
     <div key={key} style={{ display: "flex", flexDirection: "column", width: width + RAIL, flexShrink: 0 }}>
       {lane.label ? (
@@ -316,7 +343,7 @@ export function buildPlaybookImage(payload = {}) {
           </div>
         </div>
       ) : null}
-      {(lane.rows || []).map((row, ri) => {
+      {lane.folded ? foldedStrip(lane.folded, width) : (lane.rows || []).map((row, ri) => {
         const cw = rowCardWidth(width, row.length);
         const last = ri === (lane.rows || []).length - 1;
         /* The line runs to the next number, so it follows the row's height,
