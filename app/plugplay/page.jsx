@@ -920,6 +920,11 @@ function PlugPlayPageInner() {
         })(),
       },
       stamp: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
+      /* Only while the link is on. A link to a playbook whose sharing is off
+         would hand whoever opened it the "not available" page. */
+      shareUrl: flow.share?.enabled && flow.share.token && typeof window !== "undefined"
+        ? `${window.location.origin}/public/playbook/${flow.share.token}`
+        : "",
     };
   };
 
@@ -951,7 +956,11 @@ function PlugPlayPageInner() {
   const sendPlaybookToLark = (mode = "all") => {
     const payload = imagePayload(mode);
     if (!payload) return;
-    openLarkSend("/api/lark/playbook-image", payload, { label: flow.name || "this playbook" });
+    openLarkSend("/api/lark/playbook-image", payload, {
+      label: payload.shareUrl
+        ? `${flow.name || "this playbook"}, with its public link`
+        : (flow.name || "this playbook"),
+    });
   };
 
   const openFlow = (id) => { setCurrentId(id); setView("flow"); setExpanded({}); setStatusMenu(null); setSubPicker(null); };
@@ -1028,7 +1037,8 @@ function PlugPlayPageInner() {
       )}
 
       {shareOpen && flow && (
-        <ShareModal flow={flow} onClose={() => setShareOpen(false)} run={shareAction} busy={sectionBusy === "share"} />
+        <ShareModal flow={flow} canShare={!!meta?.isAdmin || (meta?.manageable || []).length > 0}
+          onClose={() => setShareOpen(false)} run={shareAction} busy={sectionBusy === "share"} />
       )}
 
       {pinModal && (
@@ -2289,7 +2299,7 @@ function StepModal({ data, departments, libs, loadLibrary, statuses, people, onC
 
 /* The public link. The token is the whole credential, so the link itself is
    only shown to whoever may hand it out, and the page behind it is read only. */
-function ShareModal({ flow, onClose, run, busy }) {
+function ShareModal({ flow, canShare, onClose, run, busy }) {
   const [copied, setCopied] = useState(false);
   const share = flow.share || {};
   const url = share.token && typeof window !== "undefined"
@@ -2310,7 +2320,7 @@ function ShareModal({ flow, onClose, run, busy }) {
 
         <label className="flex items-start gap-2.5 rounded-xl px-3 py-2.5 cursor-pointer"
           style={{ background: "var(--col)", border: `1px solid ${share.enabled ? "rgba(229,62,48,.35)" : "var(--border)"}` }}>
-          <input type="checkbox" checked={!!share.enabled} disabled={busy} className="mt-0.5"
+          <input type="checkbox" checked={!!share.enabled} disabled={busy || !canShare} className="mt-0.5"
             onChange={(e) => run({ enabled: e.target.checked })} />
           <span>
             <span className="block text-sm font-medium" style={{ color: "var(--text)" }}>Anyone with the link can view this playbook</span>
@@ -2319,6 +2329,12 @@ function ShareModal({ flow, onClose, run, busy }) {
             </span>
           </span>
         </label>
+
+        {!canShare && (
+          <p className="text-xs rounded-lg px-3 py-2" style={{ background: "var(--col)", color: "var(--muted)" }}>
+            Only an admin or a head of department can turn this on or change what it shows. You can copy and pass on the link.
+          </p>
+        )}
 
         {share.enabled && (url ? (
           <div className="flex gap-2">
@@ -2332,7 +2348,7 @@ function ShareModal({ flow, onClose, run, busy }) {
           </div>
         ) : (
           <p className="text-xs rounded-lg px-3 py-2" style={{ background: "var(--col)", color: "var(--muted)" }}>
-            The link is on. Ask an admin or your head of department for the address.
+            The link is on. Reload the page if the address does not appear here.
           </p>
         ))}
 
@@ -2345,7 +2361,7 @@ function ShareModal({ flow, onClose, run, busy }) {
             ].map(([id, title, hint]) => (
               <label key={id} className="flex items-start gap-2.5 rounded-xl px-3 py-2.5 cursor-pointer"
                 style={{ background: "var(--col)", border: `1px solid ${(share.mode || "all") === id ? "rgba(229,62,48,.35)" : "var(--border)"}` }}>
-                <input type="radio" name="share-mode" className="mt-0.5" disabled={busy}
+                <input type="radio" name="share-mode" className="mt-0.5" disabled={busy || !canShare}
                   checked={(share.mode || "all") === id} onChange={() => run({ mode: id })} />
                 <span>
                   <span className="block text-sm font-medium" style={{ color: "var(--text)" }}>{title}</span>
@@ -2353,7 +2369,7 @@ function ShareModal({ flow, onClose, run, busy }) {
                 </span>
               </label>
             ))}
-            {share.mode === "screen" && (
+            {share.mode === "screen" && canShare && (
               <button onClick={() => run({ mode: "screen" })} disabled={busy}
                 className="tp-ib rounded-lg px-3 py-1.5 text-xs font-medium" style={{ color: "var(--text-2)" }}>
                 Update it to match my board now
