@@ -142,6 +142,11 @@ function normalizeShare(share = {}) {
     mode: share?.mode === "screen" ? "screen" : "all",
     folded: [...new Set((Array.isArray(share?.folded) ? share.folded : [])
       .map((x) => String(x || "").trim()).filter(Boolean))].slice(0, 200),
+    /* Off unless someone says otherwise: a section kept to chosen people, or
+       held behind a PIN, is closed on the public page. Turning this on puts
+       those cards in front of anyone with the link, which is a decision worth
+       making on purpose rather than inheriting. */
+    includeClosed: Boolean(share?.includeClosed),
   };
 }
 
