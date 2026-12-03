@@ -1011,7 +1011,10 @@ function PlugPlayPageInner() {
   const goList = async () => { if (pending.current) await flush(); setView("list"); };
 
   return (
-    <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
+    /* Below lg the whole page scrolls, header and all: pinning the title and
+       its buttons on a phone leaves a sliver of board underneath them. From lg
+       the header stays put and the board scrolls under it, as it does now. */
+    <main className="flex-1 min-w-0 flex flex-col overflow-y-auto lg:overflow-hidden">
       <header className="px-4 sm:px-7 pt-6 pb-4 shrink-0" style={{ borderBottom: "1px solid var(--border)" }}>
         {view === "flow" && flow ? (
           <FlowHeader {...{ flow, deptById, doneStatus, saveState, goList, playFlow, pauseFlow, stopFlow, archiveFlow,
@@ -1028,8 +1031,8 @@ function PlugPlayPageInner() {
         )}
       </header>
 
-      <div className="flex-1 min-h-0 flex">
-        <section ref={canvasRef} className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-7 py-6"
+      <div className="flex lg:flex-1 lg:min-h-0">
+        <section ref={canvasRef} className="flex-1 min-w-0 lg:overflow-y-auto px-4 sm:px-7 py-6"
           onDragOver={view === "flow" ? onCanvasDragOver : undefined} onDrop={view === "flow" ? onCanvasDrop : undefined}>
           {view === "list" && (
             <PlaybookIndex {...{ flows: flowsIn(listTab), listTab, deptById, doneStatus, openFlow, playFlow, pauseFlow, stopFlow,
