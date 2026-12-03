@@ -170,7 +170,13 @@ export function redactFlow(flow, actor, opened) {
     items.push(hiding ? stubStep(item) : item);
   }
 
-  return { ...flow, items };
+  /* The public link's token is the whole credential, so only the people who
+     may hand it out are given it. Everyone else is told there is a link. */
+  const share = flow.share && (isAdmin(actor) || isHod(actor))
+    ? flow.share
+    : { enabled: Boolean(flow.share?.enabled), mode: flow.share?.mode || "all", token: "", folded: [] };
+
+  return { ...flow, items, share };
 }
 
 export const redactFlows = (flows, actor, opened) => flows.map((flow) => redactFlow(flow, actor, opened));
