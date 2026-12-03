@@ -2377,72 +2377,117 @@ function StepModal({ data, departments, libs, loadLibrary, statuses, people, onC
    commas or tabs. A line may carry a description after the code, which is how
    a list pasted from the SKU master keeps its names. */
 function SkuStrip({ flow, patchFlow }) {
-  const [draft, setDraft] = useState("");
-  const [open, setOpen] = useState(false);
   const skus = flow.skus || [];
+  const [open, setOpen] = useState(true);
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [qty, setQty] = useState("");
 
   const save = (next, verb, subject) =>
     patchFlow(flow.id, { skus: next }, { verb, subject, kind: "edit" });
 
+  /* One code at a time, with its own fields beside it. Several lines pasted
+     into the code box are taken as several codes, which is what happens when
+     someone copies a column out of a sheet. */
   const add = () => {
-    const rows = draft.split(/[\n;]+/).map((line) => line.trim()).filter(Boolean);
-    const parsed = [];
-    for (const row of rows) {
-      // code, then whatever follows it: a tab, a comma or two spaces apart.
-      const [, code, rest] = row.match(/^([^\t,]+?)(?:\t|,|\s{2,})(.*)$/) || [null, row, ""];
-      parsed.push({ sku: code.trim(), name: (rest || "").trim() });
-    }
+    const codes = code.split(/[\n\r,;\t]+/).map((x) => x.trim()).filter(Boolean);
+    if (!codes.length) return;
     const known = new Set(skus.map((s) => s.sku.toUpperCase()));
-    const fresh = parsed.filter((s) => s.sku && !known.has(s.sku.toUpperCase()));
-    if (!fresh.length) { setDraft(""); return; }
-    save([...skus, ...fresh], fresh.length === 1 ? "added a SKU" : `added ${fresh.length} SKUs`,
+    const fresh = [];
+    for (const one of codes) {
+      if (known.has(one.toUpperCase())) continue;
+      known.add(one.toUpperCase());
+      fresh.push({
+        sku: one,
+        // The description and the count belong to a single code, not a paste.
+        name: codes.length === 1 ? name.trim() : "",
+        ...(codes.length === 1 && Number(qty) > 0 ? { qty: Number(qty) } : {}),
+      });
+    }
+    if (!fresh.length) { setCode(""); return; }
+    save([...skus, ...fresh],
+      fresh.length === 1 ? "added a SKU" : `added ${fresh.length} SKUs`,
       fresh.length === 1 ? fresh[0].sku : "");
-    setDraft("");
+    setCode(""); setName(""); setQty("");
   };
 
-  const remove = (code) => save(skus.filter((s) => s.sku !== code), "removed a SKU", code);
+  const remove = (one) => save(skus.filter((s) => s.sku !== one), "removed a SKU", one);
+
+  const cell = { ...field, minWidth: 0 };
 
   return (
-    <div className="mt-3 rounded-2xl px-4 py-3" style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
-      <div className="flex items-center gap-2.5 flex-wrap">
-        <button onClick={() => setOpen(!open)} className="tp-ib inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: "var(--text-2)" }}>
-          {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />} SKUs
-          <span className="font-bold tabular-nums" style={{ color: "var(--text)" }}>{skus.length}</span>
-        </button>
-        {!open && skus.slice(0, 6).map((s) => (
-          <span key={s.sku} title={s.name || s.sku} className="rounded-full px-2.5 py-1 text-[11px] font-semibold tp-clip"
-            style={{ background: "var(--col)", color: "var(--text-2)" }}>{s.sku}</span>
-        ))}
-        {!open && skus.length > 6 && (
-          <span className="text-[11px]" style={{ color: "var(--muted)" }}>and {skus.length - 6} more</span>
+    <div className="mt-3 rounded-2xl" style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
+      <button onClick={() => setOpen(!open)} className="tp-ib w-full flex items-center gap-2.5 px-4 py-3 text-left">
+        {open ? <ChevronDown size={15} style={{ color: "var(--text-2)" }} /> : <ChevronRight size={15} style={{ color: "var(--text-2)" }} />}
+        <span className="text-xs font-semibold" style={{ color: "var(--text-2)" }}>SKUs</span>
+        <span className="text-xs font-bold tabular-nums" style={{ color: "var(--text)" }}>{skus.length}</span>
+        {!open && skus.length > 0 && (
+          <span className="text-xs truncate min-w-0" style={{ color: "var(--muted)" }}>
+            {skus.slice(0, 3).map((s) => s.sku).join(", ")}{skus.length > 3 ? ` and ${skus.length - 3} more` : ""}
+          </span>
         )}
-        {!open && !skus.length && (
-          <span className="text-xs" style={{ color: "var(--muted)" }}>None yet. Open this to add them.</span>
-        )}
-      </div>
+      </button>
 
       {open && (
-        <div className="mt-3 space-y-2">
-          {skus.map((s) => (
-            <div key={s.sku} className="flex items-center gap-2.5">
-              <span className="rounded-lg px-2.5 py-1 text-[11px] font-bold shrink-0 tabular-nums"
-                style={{ background: "var(--col)", color: "var(--text)" }}>{s.sku}</span>
-              <span className="text-xs min-w-0 truncate mr-auto" style={{ color: "var(--muted)" }}>{s.name}</span>
-              {s.qty ? <span className="text-[11px] shrink-0 tabular-nums" style={{ color: "var(--muted)" }}>{s.qty} pcs</span> : null}
-              <button onClick={() => remove(s.sku)} title="Remove"
-                className="tp-ib h-6 w-6 flex items-center justify-center rounded-lg shrink-0" style={{ color: "#E5536E" }}><X size={13} /></button>
-            </div>
-          ))}
-          {!skus.length && <p className="text-xs" style={{ color: "var(--muted)" }}>No SKUs on this playbook yet.</p>}
+        <div className="px-4 pb-4">
+          {/* The list. Each row keeps its parts on one line where there is
+              room and stacks them where there is not. */}
+          {skus.length > 0 && (
+            <div className="rounded-xl overflow-hidden" style={{ border: "1px solid var(--border)" }}>
+              <div className="hidden sm:flex items-center gap-3 px-3 py-2 text-[10.5px] font-bold uppercase tracking-wide"
+                style={{ background: "var(--col)", color: "var(--faint)" }}>
+                <span style={{ width: 160 }}>SKU</span>
+                <span className="flex-1">Description</span>
+                <span style={{ width: 70, textAlign: "right" }}>Qty</span>
+                <span style={{ width: 24 }} />
+              </div>
 
-          <div className="flex gap-2 pt-1">
-            <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={1}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); add(); } }}
-              placeholder="Paste SKUs, one per line. A description after a comma or a tab is kept."
-              className="flex-1 min-w-0 rounded-lg px-3 py-2 text-xs resize-y outline-none" style={field} />
-            <button onClick={add} disabled={!draft.trim()} className="tp-pill rounded-lg px-3 py-2 text-sm font-semibold shrink-0"
-              style={{ background: ACCENT, color: ON_ACCENT }}>Add</button>
+              {skus.map((s, i) => (
+                <div key={s.sku} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5"
+                  style={{ borderTop: i ? "1px solid var(--border)" : "none" }}>
+                  <span className="text-[12.5px] font-bold tabular-nums shrink-0 tp-clip" style={{ color: "var(--text)", width: 160 }}>{s.sku}</span>
+                  <span className="text-xs flex-1 min-w-[150px] truncate" style={{ color: s.name ? "var(--text-2)" : "var(--faint)" }}>
+                    {s.name || "No description"}
+                  </span>
+                  <span className="text-xs tabular-nums shrink-0" style={{ color: "var(--muted)", width: 70, textAlign: "right" }}>
+                    {s.qty ? `${s.qty} pcs` : ""}
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0" style={{ width: 24 }}>
+                    {s.via === "sku-app" && (
+                      <span title="Came from the SKU app" className="h-1.5 w-1.5 rounded-full shrink-0" style={{ background: "#3FA37A" }} />
+                    )}
+                    <button onClick={() => remove(s.sku)} title="Remove"
+                      className="tp-ib h-6 w-6 flex items-center justify-center rounded-lg shrink-0" style={{ color: "#E5536E" }}><X size={13} /></button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Adding one by hand. The SKU app fills this same list on its own. */}
+          <div className="flex flex-wrap gap-2 mt-3">
+            <input value={code} onChange={(e) => setCode(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
+              placeholder="SKU code" className="rounded-lg px-3 py-2 text-sm outline-none"
+              style={{ ...cell, flex: "1 1 150px" }} />
+            <input value={name} onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
+              placeholder="Description" className="rounded-lg px-3 py-2 text-sm outline-none"
+              style={{ ...cell, flex: "2 1 180px" }} />
+            <input value={qty} inputMode="numeric" onChange={(e) => setQty(e.target.value.replace(/\D/g, ""))}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
+              placeholder="Qty" className="rounded-lg px-3 py-2 text-sm outline-none"
+              style={{ ...cell, flex: "0 1 80px" }} />
+            <button onClick={add} disabled={!code.trim()}
+              className="tp-pill rounded-lg px-4 py-2 text-sm font-semibold"
+              style={{ background: ACCENT, color: ON_ACCENT, flex: "0 0 auto" }}>Add</button>
           </div>
+
+          <p className="text-[11px] mt-2 leading-snug" style={{ color: "var(--faint)" }}>
+            {skus.length ? "" : "Nothing here yet. "}
+            Type one SKU, or paste a column of codes into the first box to add them together.
+            The SKU app adds to this list too when a container is announced.
+          </p>
         </div>
       )}
     </div>
