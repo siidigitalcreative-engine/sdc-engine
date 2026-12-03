@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import { getAuthenticatedMember } from "../../../../lib/auth-token";
 import { activeDept } from "../../../../lib/access";
 import { hashPin, verifyPin } from "../../../../lib/member-store";
-import { appendEvent, mutateFlows, readFlowsState } from "../../../../lib/flow-store";
+import { appendEvent, findFlowHome, mutateFlows, readFlowsState } from "../../../../lib/flow-store";
 import {
-  canManageSection, canSeeSection, readOpenSections, redactFlows, writeOpenSections,
+  canManageSection, canSeeSection, canTouchFlow, flowsInvolving, readOpenSections, redactFlows, writeOpenSections,
 } from "../../../../lib/flow-access";
 
 export const runtime = "nodejs";
@@ -35,9 +35,16 @@ export async function POST(request) {
     const sectionId = String(body.sectionId || "");
     if (!flowId || !sectionId) return json({ error: "Playbook and section are required." }, 400);
 
-    const { state } = await readFlowsState({ dept });
+    // The playbook may live in another department's file; anyone on it may ask.
+    const home = await findFlowHome(flowId, String(body.home || "") || dept);
+    if (!home) return json({ error: "Playbook not found." }, 404);
+
+    const { state } = await readFlowsState({ dept: home });
     const flow = state.flows.find((f) => f.id === flowId);
     if (!flow) return json({ error: "Playbook not found." }, 404);
+    if (!canTouchFlow(actor, flow, home)) {
+      return json({ error: "This playbook does not involve your department." }, 403);
+    }
     const section = (flow.items || []).find((item) => item.kind === "section" && item.id === sectionId);
     if (!section) return json({ error: "Section not found." }, 404);
 
@@ -56,16 +63,16 @@ export async function POST(request) {
 
       const next = new Set(opened);
       next.add(key);
-      const shown = redactFlows(state.flows, actor, next);
-      return writeOpenSections(json({ flows: shown, opened: true }), actor, next);
+      const { flows: visible } = await flowsInvolving(dept);
+      return writeOpenSections(json({ flows: redactFlows(visible, actor, next), opened: true }), actor, next);
     }
 
     // Closing it again on this screen, which needs no permission at all.
     if (action === "close") {
       const next = new Set(opened);
       next.delete(key);
-      const shown = redactFlows(state.flows, actor, next);
-      return writeOpenSections(json({ flows: shown, opened: false }), actor, next);
+      const { flows: visible } = await flowsInvolving(dept);
+      return writeOpenSections(json({ flows: redactFlows(visible, actor, next), opened: false }), actor, next);
     }
 
     if (!manager) {
@@ -100,7 +107,7 @@ export async function POST(request) {
     }
 
     let updatedFlow = null;
-    await mutateFlows(dept, (flows) => {
+    await mutateFlows(home, (flows) => {
       const index = flows.findIndex((f) => f.id === flowId);
       if (index < 0) throw new Error("Playbook not found.");
       // A null lock normalizes away, which is how the lock comes off.
@@ -114,11 +121,11 @@ export async function POST(request) {
       return next;
     });
 
-    const fresh = await readFlowsState({ dept });
     /* Taking the lock off clears anyone's remembered entry for it, so the
        section simply opens from now on. */
     const nextOpen = action === "unlock" ? new Set([...opened].filter((k) => k !== key)) : opened;
-    const response = json({ flows: redactFlows(fresh.state.flows, actor, nextOpen) });
+    const { flows: fresh } = await flowsInvolving(dept);
+    const response = json({ flows: redactFlows(fresh, actor, nextOpen) });
     return action === "unlock" ? writeOpenSections(response, actor, nextOpen) : response;
   } catch (error) {
     console.error("POST /api/plugplay/flows/section", error);
