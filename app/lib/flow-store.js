@@ -2,7 +2,7 @@ import "server-only";
 import { backoff, isEtagConflict, MAX_ATTEMPTS } from "./blob-retry";
 
 import { get, put } from "@vercel/blob";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import { deptBlobPath, LEGACY_DEPT, isValidDeptId } from "./dept-path";
 import { listDepartments } from "./department-store";
@@ -128,6 +128,23 @@ function normalizeEvent(event = {}) {
   };
 }
 
+/* A read-only link anyone can open. The token is the whole credential, so it
+   is long and random, and it is kept even while sharing is off so turning it
+   back on gives back the same link.
+
+   `mode` is which board the link shows: "all" opens every section that is not
+   limited or locked, "screen" also leaves closed whichever sections the person
+   who shared it had folded away, which is the list in `folded`. */
+function normalizeShare(share = {}) {
+  return {
+    enabled: Boolean(share?.enabled),
+    token: clean(share?.token, 60) || randomBytes(24).toString("hex"),
+    mode: share?.mode === "screen" ? "screen" : "all",
+    folded: [...new Set((Array.isArray(share?.folded) ? share.folded : [])
+      .map((x) => String(x || "").trim()).filter(Boolean))].slice(0, 200),
+  };
+}
+
 function normalizeFlow(flow = {}) {
   const depts = [...new Set((Array.isArray(flow.depts) ? flow.depts : []).filter(isValidDeptId).map(String))].slice(0, 12);
   return {
@@ -139,6 +156,7 @@ function normalizeFlow(flow = {}) {
     history: (Array.isArray(flow.history) ? flow.history : []).map(normalizeEvent).slice(-300),
     createdAt: stamp(flow.createdAt) || Date.now(),
     updatedAt: stamp(flow.updatedAt) || Date.now(),
+    share: normalizeShare(flow.share),
     ...(stamp(flow.startedAt) ? { startedAt: stamp(flow.startedAt) } : {}),
     ...(stamp(flow.pausedAt) ? { pausedAt: stamp(flow.pausedAt) } : {}),
     ...(Number(flow.pausedMs) > 0 ? { pausedMs: Number(flow.pausedMs) } : {}),
@@ -283,9 +301,24 @@ export async function mutateFlows(dept, mutator, maxAttempts = MAX_ATTEMPTS) {
   }
 }
 
+/* The playbook behind a public link, and the department whose file holds it.
+   A playbook in the trash stops answering, so a link dies with it. */
+export async function getSharedFlow(token) {
+  const wanted = String(token || "").trim();
+  if (!/^[a-f0-9]{24,64}$/i.test(wanted)) return null;
+
+  const everywhere = await readFlowsEverywhere();
+  for (const { dept, flows } of everywhere) {
+    const found = flows.find((flow) => flow.share?.enabled && flow.share.token === wanted && !flow.deleted);
+    if (found) return { flow: found, dept };
+  }
+  return null;
+}
+
+/* A copy is a fresh playbook, so it does not inherit the original's link. */
 export function createFlow(data = {}) {
   const now = Date.now();
-  return normalizeFlow({ ...data, id: id("flow"), createdAt: now, updatedAt: now });
+  return normalizeFlow({ ...data, id: id("flow"), createdAt: now, updatedAt: now, share: undefined });
 }
 
 export function updateFlow(existing, data = {}) {
