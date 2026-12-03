@@ -5,7 +5,7 @@ import { get, put } from "@vercel/blob";
 import { randomUUID } from "node:crypto";
 
 import { deptBlobPath, LEGACY_DEPT, isValidDeptId } from "./dept-path";
-import { normalizeDuration, normalizeLinks, PRIORITIES } from "./flow-template-store";
+import { normalizeDuration, normalizeLinks, normalizePriority } from "./flow-template-store";
 import { normalizeTools } from "./tool-links";
 
 // A playbook is one process from start to finish — "new SKU launch", "monthly
@@ -47,7 +47,7 @@ function normalizeStep(step = {}) {
     dept: isValidDeptId(step.dept) ? String(step.dept) : "",
     type: String(step.type || "").replace(/[^a-z0-9-]/gi, "").toLowerCase().slice(0, 30),
     status: /^[a-z0-9][a-z0-9_-]*$/i.test(statusRaw) ? statusRaw : "todo",
-    priority: PRIORITIES.includes(step.priority) ? step.priority : "medium",
+    priority: normalizePriority(step.priority),
     duration: normalizeDuration(step.duration),
     assignees: [...new Set(Array.isArray(step.assignees) ? step.assignees.map(String).filter(Boolean) : [])].slice(0, 20),
     subtasks: (Array.isArray(step.subtasks) ? step.subtasks : []).map(normalizeSubtask).slice(0, 50),
