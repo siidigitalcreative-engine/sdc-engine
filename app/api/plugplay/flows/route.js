@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedMember } from "../../../lib/auth-token";
 import { activeDept, canDeleteRecord, canManageDept } from "../../../lib/access";
-import { appendEvent, createFlow, mutateFlows, readFlowsState, reseedItems, updateFlow } from "../../../lib/flow-store";
-import { protectItems, readOpenSections, redactFlows } from "../../../lib/flow-access";
+import {
+  appendEvent, createFlow, findFlowHome, mutateFlows, readFlowsState, reseedItems, updateFlow,
+} from "../../../lib/flow-store";
+import { canTouchFlow, flowsInvolving, protectItems, readOpenSections, redactFlows } from "../../../lib/flow-access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,33 +24,28 @@ export async function GET(request) {
     const dept = await activeDept(request, actor);
 
     /* What this person sees depends on the sections they have unlocked as well
-       as on the stored copy, so the tag carries both. Entering a PIN changes
+       as on the stored copies, so the tag carries both. Entering a PIN changes
        the second half and the browser asks again instead of redrawing the copy
        it had before. */
     const opened = readOpenSections(request, actor);
     const openTag = [...opened].sort().join("|").slice(-120) || "0";
     const sent = String(request.headers.get("if-none-match") || "");
-    const cut = sent.lastIndexOf("~");
-    const sentBase = cut > 0 ? sent.slice(0, cut) : "";
-    const sameView = cut > 0 && sent.slice(cut + 1) === openTag;
 
-    let result = await readFlowsState({ dept, ifNoneMatch: sameView ? sentBase : undefined });
-    if (result.notModified && !sameView) result = await readFlowsState({ dept });
+    const { flows, etag } = await flowsInvolving(dept);
+    const tag = `${etag}~${openTag}`;
 
-    const tag = (etag) => `${etag}~${openTag}`;
-
-    if (result.notModified) {
+    if (sent && sent === tag) {
       return new NextResponse(null, {
         status: 304,
-        headers: { ETag: tag(result.etag), "Cache-Control": "private, no-cache, no-store, must-revalidate" },
+        headers: { ETag: tag, "Cache-Control": "private, no-cache, no-store, must-revalidate" },
       });
     }
 
     return json({
-      flows: redactFlows(result.state.flows, actor, opened),
+      flows: redactFlows(flows, actor, opened),
       dept,
       canManage: canManageDept(actor, dept),
-    }, 200, tag(result.etag));
+    }, 200, tag);
   } catch (error) {
     console.error("GET /api/plugplay/flows", error);
     return json({ error: `Playbooks: ${error?.message || error}` }, 500);
@@ -66,9 +63,16 @@ export async function POST(request) {
 
     let items = Array.isArray(body.items) ? body.items : [];
     if (body.from) {
-      const { state } = await readFlowsState({ dept });
-      const source = state.flows.find((flow) => flow.id === String(body.from));
+      // The one being copied may belong to another department's file.
+      const fromId = String(body.from);
+      const home = await findFlowHome(fromId, String(body.fromHome || "") || dept);
+      if (!home) return json({ error: "Playbook not found." }, 404);
+      const { state } = await readFlowsState({ dept: home });
+      const source = state.flows.find((flow) => flow.id === fromId);
       if (!source) return json({ error: "Playbook not found." }, 404);
+      if (!canTouchFlow(actor, source, home)) {
+        return json({ error: "That playbook does not involve your department." }, 403);
+      }
       items = source.items;
     }
 
@@ -81,9 +85,10 @@ export async function POST(request) {
     });
     flow = appendEvent(flow, { verb: "created the playbook", kind: "run" }, actor.id);
 
-    const result = await mutateFlows(dept, (flows) => [...flows, flow]);
+    await mutateFlows(dept, (flows) => [...flows, flow]);
     const opened = readOpenSections(request, actor);
-    const shown = redactFlows(result.state.flows, actor, opened);
+    const { flows: visible } = await flowsInvolving(dept);
+    const shown = redactFlows(visible, actor, opened);
     return json({ flows: shown, flow: shown.find((f) => f.id === flow.id) || null }, 201);
   } catch (error) {
     console.error("POST /api/plugplay/flows", error);
@@ -105,8 +110,20 @@ export async function PATCH(request) {
     const { createdBy: _ignored, history: _h, ...changes } = body.data || {};
     const opened = readOpenSections(request, actor);
 
+    /* The playbook may well live in another department's file: anyone on a
+       playbook may work on it, wherever it was made. */
+    const home = await findFlowHome(flowId, String(body.home || "") || dept);
+    if (!home) return json({ error: "Playbook not found." }, 404);
+
+    const { state: homeState } = await readFlowsState({ dept: home });
+    const target = homeState.flows.find((flow) => flow.id === flowId);
+    if (!target) return json({ error: "Playbook not found." }, 404);
+    if (!canTouchFlow(actor, target, home)) {
+      return json({ error: "This playbook does not involve your department." }, 403);
+    }
+
     let updated = null;
-    const result = await mutateFlows(dept, (flows) => {
+    await mutateFlows(home, (flows) => {
       const index = flows.findIndex((flow) => flow.id === flowId);
       if (index < 0) throw new Error("Playbook not found.");
       /* Whoever saved this may have been shown only part of the playbook, so
@@ -124,10 +141,11 @@ export async function PATCH(request) {
     });
 
     // Sent back as this person may see it, the same as a read.
-    const shown = redactFlows(result.state.flows, actor, opened);
+    const { flows: visible, etag } = await flowsInvolving(dept);
+    const shown = redactFlows(visible, actor, opened);
     const openTag = [...opened].sort().join("|").slice(-120) || "0";
     return json({ flows: shown, flow: shown.find((f) => f.id === flowId) || null },
-      200, `${result.etag}~${openTag}`);
+      200, `${etag}~${openTag}`);
   } catch (error) {
     console.error("PATCH /api/plugplay/flows", error);
     return json({ error: `Saving the playbook: ${error?.message || error}` }, 500);
@@ -145,16 +163,20 @@ export async function DELETE(request) {
     const flowId = String(body.id || "");
     if (!flowId) return json({ error: "Playbook ID is required." }, 400);
 
-    const { state } = await readFlowsState({ dept });
+    const home = await findFlowHome(flowId, String(body.home || "") || dept);
+    if (!home) return json({ error: "Playbook not found." }, 404);
+
+    const { state } = await readFlowsState({ dept: home });
     const target = state.flows.find((flow) => flow.id === flowId);
     if (!target) return json({ error: "Playbook not found." }, 404);
     if (!target.deleted) return json({ error: "Move the playbook to Trash before deleting it for good." }, 400);
-    if (!canDeleteRecord(actor, dept, target)) {
+    if (!canDeleteRecord(actor, home, target)) {
       return json({ error: "Only the person who created this playbook, the department head or an admin can delete it." }, 403);
     }
 
-    const result = await mutateFlows(dept, (flows) => flows.filter((flow) => flow.id !== flowId));
-    return json({ flows: redactFlows(result.state.flows, actor, readOpenSections(request, actor)) }, 200);
+    await mutateFlows(home, (flows) => flows.filter((flow) => flow.id !== flowId));
+    const { flows: visible } = await flowsInvolving(dept);
+    return json({ flows: redactFlows(visible, actor, readOpenSections(request, actor)) }, 200);
   } catch (error) {
     console.error("DELETE /api/plugplay/flows", error);
     return json({ error: `Deleting the playbook: ${error?.message || error}` }, 500);
