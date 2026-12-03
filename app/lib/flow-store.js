@@ -101,6 +101,9 @@ function normalizeFlow(flow = {}) {
     ...(stamp(flow.startedAt) ? { startedAt: stamp(flow.startedAt) } : {}),
     ...(stamp(flow.pausedAt) ? { pausedAt: stamp(flow.pausedAt) } : {}),
     ...(Number(flow.pausedMs) > 0 ? { pausedMs: Number(flow.pausedMs) } : {}),
+    /* Whether a step shows its subtasks without being opened. Off by default,
+       so a long playbook stays readable; on, every step is expanded. */
+    ...(flow.subtasksOpen ? { subtasksOpen: true } : {}),
     ...(flow.archived ? { archived: true } : {}),
     ...(flow.deleted ? { deleted: true } : {}),
     ...(stamp(flow.deletedAt) ? { deletedAt: stamp(flow.deletedAt) } : {}),
