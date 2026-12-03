@@ -2,12 +2,13 @@
 
 import PageAccess from "../PageAccess";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus, X, Search, Trash2, Pencil, GripVertical, ChevronDown, ChevronRight, ChevronLeft,
   Link2, Clock, Check, AlertCircle, Puzzle, Play, Pause, Square, Archive, RotateCcw,
-  BookOpen, Minus, Settings, Lock } from "lucide-react";
-import { scheduleItems, upcomingHolidays } from "../lib/work-calendar";
+  BookOpen, Minus, Settings, Lock, Image as ImageIcon, Send } from "lucide-react";
+import { scheduleItems, stagesOf, upcomingHolidays } from "../lib/work-calendar";
+import { useLarkSend } from "../LarkSend";
 
 const ACCENT = "linear-gradient(135deg,#FFAA62 0%,#E53E30 100%)";
 const ON_ACCENT = "var(--on-accent)";
@@ -151,6 +152,7 @@ function PlugPlayPageInner() {
   const [expanded, setExpanded] = useState({});
   const [statusMenu, setStatusMenu] = useState(null);
   const [subPicker, setSubPicker] = useState(null);
+  const [subDrag, setSubDrag] = useState(null);   // { stepId, index } while a subtask is being moved
   const [subDraft, setSubDraft] = useState({});
   const [drag, setDrag] = useState(null);
   const [dropAt, setDropAt] = useState(null);
@@ -163,6 +165,8 @@ function PlugPlayPageInner() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [imgBusy, setImgBusy] = useState("");          // "png" while the board is rendering
+  const { openLarkSend, larkPicker } = useLarkSend();
 
   const canvasRef = useRef(null);
   const flowsEtag = useRef(null);
@@ -434,10 +438,31 @@ function PlugPlayPageInner() {
       { verb: "added subtask", subject: `${title} — ${step.title}`, kind: "sub" });
   };
 
-  const setSubAssignee = (step, task, who) => {
-    setSubPicker(null);
-    updateStep(step.id, { subtasks: step.subtasks.map((t) => (t.id === task.id ? { ...t, assignee: who } : t)) },
-      { verb: who ? `assigned ${peopleById[who]?.name || "someone"} to subtask` : "unassigned subtask", subject: task.title, kind: "sub" });
+  /* A subtask can be several people's work, so the picker stays open and each
+     name toggles on and off. */
+  const toggleSubAssignee = (step, task, who) => {
+    const on = Array.isArray(task.assignees) ? task.assignees : [];
+    const next = on.includes(who) ? on.filter((x) => x !== who) : [...on, who];
+    updateStep(step.id, { subtasks: step.subtasks.map((t) => (t.id === task.id ? { ...t, assignees: next } : t)) },
+      { verb: on.includes(who) ? `took ${peopleById[who]?.name || "someone"} off subtask` : `put ${peopleById[who]?.name || "someone"} on subtask`,
+        subject: task.title, kind: "sub" });
+  };
+
+  const renameSub = (step, task, title) => {
+    const next = String(title || "").trim();
+    if (!next || next === task.title) return;
+    updateStep(step.id, { subtasks: step.subtasks.map((t) => (t.id === task.id ? { ...t, title: next } : t)) },
+      { verb: "renamed subtask", subject: next, kind: "sub" });
+  };
+
+  // Reorder by dragging one subtask onto another.
+  const moveSub = (step, from, to) => {
+    if (from === to || from == null || to == null) return;
+    const next = [...step.subtasks];
+    const [moved] = next.splice(from, 1);
+    if (!moved) return;
+    next.splice(to, 0, moved);
+    updateStep(step.id, { subtasks: next }, { verb: "reordered subtasks", subject: step.title, kind: "sub" });
   };
 
   /* -------------------------------- drag ---------------------------------- */
@@ -594,6 +619,84 @@ function PlugPlayPageInner() {
 
   if (loading) return <main className="flex-1 flex items-center justify-center text-sm" style={{ color: "var(--muted)" }}>Loading Plug &amp; Play…</main>;
 
+  /* ------------------------- the board as a picture ------------------------ */
+
+  /* Everything the renderer draws, worked out here where the people, statuses
+     and plug types are already in hand. The library on the side is not part of
+     the playbook, so it is left out: just the title, its details, and the flow. */
+  const imagePayload = useCallback(() => {
+    if (!flow) return null;
+    const sched = scheduleItems(flow);
+    const person = (id) => peopleById[id];
+    return {
+      flow: {
+        name: flow.name,
+        desc: flow.desc || "",
+        depts: (flow.depts || []).map((d) => deptById[d]).filter(Boolean).map((d) => ({ name: d.name, color: d.color })),
+        startedAt: flow.startedAt || 0,
+        state: runState(flow),
+        stages: stagesOf(flow).map((stage) => ({
+          lanes: stage.lanes.map((lane) => ({
+            label: lane.section?.label || "",
+            color: lane.section?.dept ? (deptById[lane.section.dept]?.color || "") : "",
+            alongside: !!lane.section?.alongside,
+            steps: lane.steps.map(({ item }) => {
+              const st = statusById[item.status] || FALLBACK_STATUS;
+              const ty = (libs[item.dept]?.types || []).find((t) => t.id === item.type);
+              const end = sched[item.id]?.end;
+              return {
+                title: item.label, desc: item.desc || "",
+                priority: item.priority,
+                statusName: st.name || "", statusColor: st.color || "#8E8A96", statusSoft: st.soft || "#ECEBEE",
+                done: item.status === doneStatus,
+                deptName: deptById[item.dept]?.name || "", typeName: ty?.name || "",
+                duration: fmtDuration(item.duration),
+                when: end ? { day: fmtDay(end), time: fmtTime(end) } : null,
+                people: item.assignees.map(person).filter(Boolean).map((m) => ({ i: m.initials || m.i, c: m.color || m.c, name: m.name })),
+                subtasks: (item.subtasks || []).map((t) => ({
+                  title: t.title, done: !!t.done,
+                  people: (t.assignees || []).map(person).filter(Boolean).map((m) => ({ i: m.initials || m.i, c: m.color || m.c, name: m.name })),
+                })),
+              };
+            }),
+          })),
+        })),
+      },
+      stamp: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
+    };
+  }, [flow, deptById, peopleById, statusById, libs, doneStatus]);
+
+  const exportPlaybookPng = async () => {
+    const payload = imagePayload();
+    if (!payload) return;
+    setImgBusy("png");
+    setErr("");
+    try {
+      const res = await fetch("/api/playbook-image", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error(await readError(res, "Unable to render this playbook."));
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${(flow.name || "playbook").replace(/[^a-zA-Z0-9 ._-]+/g, "-").trim()}.png`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setErr(e.message || "Unable to render this playbook.");
+    } finally {
+      setImgBusy("");
+    }
+  };
+
+  const sendPlaybookToLark = () => {
+    const payload = imagePayload();
+    if (!payload) return;
+    openLarkSend("/api/lark/playbook-image", payload, { label: flow.name || "this playbook" });
+  };
+
   const openFlow = (id) => { setCurrentId(id); setView("flow"); setExpanded({}); setStatusMenu(null); setSubPicker(null); };
   const goList = async () => { if (pending.current) await flush(); setView("list"); };
 
@@ -602,7 +705,8 @@ function PlugPlayPageInner() {
       <header className="px-4 sm:px-7 pt-6 pb-4 shrink-0" style={{ borderBottom: "1px solid var(--border)" }}>
         {view === "flow" && flow ? (
           <FlowHeader {...{ flow, deptById, doneStatus, saveState, goList, playFlow, pauseFlow, stopFlow, archiveFlow,
-            setHistoryOpen, setFlowModal, setConfirm, patchFlow, setView, setListTab }} />
+            setHistoryOpen, setFlowModal, setConfirm, patchFlow, setView, setListTab,
+            onExportPng: exportPlaybookPng, onSendToLark: sendPlaybookToLark, imgBusy }} />
         ) : (
           <IndexHeader {...{ view, setView, listTab, setListTab, flowsIn, plugAdd, canEditPlugs: lib.canEdit }} />
         )}
@@ -628,7 +732,8 @@ function PlugPlayPageInner() {
           {view === "flow" && flow && (
             <FlowCanvas {...{ flow, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
               drag, setDrag, dropAt, dropStyle, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
-              setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub, setSubAssignee, blankStep, meta }} />
+              setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
+              toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta }} />
           )}
         </section>
 
@@ -671,6 +776,7 @@ function PlugPlayPageInner() {
 
       {historyOpen && flow && <HistoryModal flow={flow} peopleById={peopleById} onClose={() => setHistoryOpen(false)} />}
       {confirm && <Confirm {...confirm} onClose={() => setConfirm(null)} />}
+      {larkPicker}
     </main>
   );
 }
@@ -723,7 +829,7 @@ function IndexHeader({ view, setView, listTab, setListTab, flowsIn, plugAdd, can
 }
 
 function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, pauseFlow, stopFlow, archiveFlow,
-  setHistoryOpen, setFlowModal, setConfirm, patchFlow, setView, setListTab }) {
+  setHistoryOpen, setFlowModal, setConfirm, patchFlow, setView, setListTab, onExportPng, onSendToLark, imgBusy }) {
   const ds = (flow.depts || []).map((d) => deptById[d]).filter(Boolean);
   const steps = stepsOf(flow);
   const done = steps.filter((s) => s.status === doneStatus).length;
@@ -749,6 +855,18 @@ function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, p
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          {/* The whole board as one picture, saved or sent to a Lark group. */}
+          <button onClick={onExportPng} disabled={!!imgBusy}
+            className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
+            style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
+            <ImageIcon size={14} /> {imgBusy === "png" ? "Rendering…" : "Export PNG"}
+          </button>
+          <button onClick={onSendToLark} disabled={!!imgBusy}
+            className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
+            style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
+            <Send size={14} /> Send to Lark
+          </button>
+
           {/* Run controls stay on one line at every width. */}
           <span className="flex items-center gap-2.5 shrink-0 flex-nowrap">
             {state === "idle" ? (
@@ -1026,7 +1144,8 @@ function PlugsPage({ meta, tplDept, setTplDept, lib, tplFilter, setTplFilter, ty
 
 function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
   drag, setDrag, dropAt, dropStyle, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
-  setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub, setSubAssignee, blankStep, meta }) {
+  setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
+  toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta }) {
 
   const running = !!flow.startedAt;
   const hols = upcomingHolidays(3).map((h) => {
@@ -1046,15 +1165,24 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
     );
   };
 
-  const rows = [zone(0)];
-  let num = 0;
+  /* The board is a column of stages. A stage is usually one section; a stage
+     whose sections are marked "alongside" fans out into lanes that sit side by
+     side and all start together, and the stage below waits for the slowest.
 
-  flow.items.forEach((item, i) => {
-    if (item.kind === "section") {
+     Drop targets keep their real index into flow.items, so dragging works the
+     same in either shape: a lane's steps are contiguous in the list, which is
+     what makes a drop land in the right lane. */
+  const stages = stagesOf(flow);
+
+  // Numbers run through the whole playbook, so a step keeps its number in any shape.
+  const stepNo = {};
+  flow.items.forEach((it) => { if (it.kind === "step") stepNo[it.id] = Object.keys(stepNo).length + 1; });
+
+  const sectionRow = (item, i, laneCount) => {
       const dp = item.dept ? deptById[item.dept] : null;
       let n = 0;
       for (let k = i + 1; k < flow.items.length && flow.items[k].kind !== "section"; k += 1) n += 1;
-      rows.push(
+      return (
         // Spacing is padding, not margin: a margin would be dead space the drop
         // target can't see.
         <div key={item.id} data-idx={i} draggable
@@ -1065,16 +1193,19 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
           {dp && <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: dp.color }} />}
           <h3 className="text-[13px] font-semibold whitespace-nowrap" style={{ color: dp?.color || "var(--text)" }}>{item.label}</h3>
           <span className="text-xs whitespace-nowrap" style={{ color: "var(--muted)" }}>{n ? `${n} task${n === 1 ? "" : "s"}` : "No tasks yet"}</span>
+          {item.alongside && laneCount > 1 && (
+            <span className="rounded-full px-2 py-0.5 text-[10.5px] font-bold whitespace-nowrap"
+              style={{ border: "1px solid rgba(229,62,48,.35)", color: "#F0784B", background: "rgba(229,62,48,.08)" }}>alongside</span>
+          )}
           <span className="flex-1 min-w-[18px]" style={{ height: 1, background: "var(--border)" }} />
           <button onClick={() => setSectionModal({ mode: "edit", section: { ...item } })} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg opacity-0 group-hover:opacity-100" style={{ color: "var(--text-2)" }}><Pencil size={14} /></button>
           <button onClick={() => askRemove(item)} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg opacity-0 group-hover:opacity-100" style={{ color: "#E5536E" }}><Trash2 size={14} /></button>
         </div>
       );
-      rows.push(zone(i + 1));
-      return;
-    }
+  };
 
-    num += 1;
+  const stepRow = (item, i) => {
+    const num = stepNo[item.id];
     const st = statusById[item.status] || FALLBACK_STATUS;
     const dp = deptById[item.dept];
     const ty = (libs[item.dept]?.types || []).find((t) => t.id === item.type);
@@ -1088,7 +1219,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
     const last = !flow.items.slice(i + 1).some((x) => x.kind === "step");
     const roster = (meta?.people || []).filter((p) => p.dept === item.dept);
 
-    rows.push(
+    return (
       <div key={item.id} data-idx={i} className="flex gap-3.5">
         <div className="shrink-0 text-right" style={{ width: 54, paddingTop: 2, lineHeight: 1.15, opacity: running ? 1 : 0.5 }}
           title={running ? "Target finish" : "Projected — play the playbook to set real dates"}>
@@ -1177,31 +1308,71 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
               {open && (
                 <div data-detail className="mt-3.5 pt-3.5 grid gap-2.5 text-sm" style={{ borderTop: "1px solid var(--border)", color: "var(--text-2)" }}>
                   <div className="grid gap-0.5">
-                    {item.subtasks.map((task) => {
-                      const who = peopleById[task.assignee];
+                    {item.subtasks.map((task, ti) => {
+                      const on = Array.isArray(task.assignees) ? task.assignees : [];
+                      const people = on.map((id) => peopleById[id]).filter(Boolean);
                       return (
-                        <div key={task.id} className="flex items-center gap-2.5 px-1 py-1 rounded-lg relative">
-                          <button onClick={() => toggleSub(item, task)} className="flex items-center gap-2.5 flex-1 min-w-0 text-left text-[13px]">
-                            <span className="rounded-md flex items-center justify-center shrink-0" style={{ height: 17, width: 17, ...(task.done ? { background: "#3FA37A", border: "1.5px solid #3FA37A", color: "#fff" } : { border: "1.5px solid var(--faint)" }) }}>
-                              {task.done && <Check size={11} />}
-                            </span>
-                            <span style={{ textDecoration: task.done ? "line-through" : "none", color: task.done ? "var(--muted)" : "var(--text-2)" }}>{task.title}</span>
+                        <div key={task.id} className="flex items-center gap-2.5 px-1 py-1 rounded-lg relative"
+                          /* Dropping a subtask on another puts it in that place. The
+                             grip is what starts it, so writing in the title never does. */
+                          onDragOver={(e) => { if (subDrag?.stepId === item.id) { e.preventDefault(); e.stopPropagation(); } }}
+                          onDrop={(e) => {
+                            if (subDrag?.stepId !== item.id) return;
+                            e.preventDefault(); e.stopPropagation();
+                            moveSub(item, subDrag.index, ti);
+                            setSubDrag(null);
+                          }}
+                          style={{ opacity: subDrag?.stepId === item.id && subDrag.index === ti ? 0.35 : 1 }}>
+
+                          <span draggable
+                            onDragStart={(e) => { e.stopPropagation(); setSubDrag({ stepId: item.id, index: ti }); }}
+                            onDragEnd={() => setSubDrag(null)}
+                            className="shrink-0" title="Drag to reorder"
+                            style={{ color: "var(--faint)", cursor: "grab", touchAction: "none" }}>
+                            <GripVertical size={14} />
+                          </span>
+
+                          <button onClick={() => toggleSub(item, task)} title={task.done ? "Mark not done" : "Mark done"}
+                            className="rounded-md flex items-center justify-center shrink-0"
+                            style={{ height: 17, width: 17, ...(task.done ? { background: "#3FA37A", border: "1.5px solid #3FA37A", color: "#fff" } : { border: "1.5px solid var(--faint)" }) }}>
+                            {task.done && <Check size={11} />}
                           </button>
-                          <button onClick={() => setSubPicker(subPicker === task.id ? null : task.id)} title={who ? who.name : "Assign someone"}
-                            className="rounded-full flex items-center justify-center text-[9.5px] font-semibold shrink-0"
-                            style={{ height: 23, minWidth: 23, ...(who ? { background: who.c, color: "#fff" } : { border: "1.5px dashed var(--faint)", color: "var(--faint)" }) }}>
-                            {who ? who.i : <Plus size={11} />}
+
+                          {/* The title is editable where it sits, so a typo is not a trip through a dialog. */}
+                          <input defaultValue={task.title} key={task.title} maxLength={160}
+                            onBlur={(e) => renameSub(item, task, e.target.value)}
+                            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                            className="flex-1 min-w-0 bg-transparent outline-none text-[13px]"
+                            style={{ textDecoration: task.done ? "line-through" : "none", color: task.done ? "var(--muted)" : "var(--text-2)" }} />
+
+                          <button onClick={() => setSubPicker(subPicker === task.id ? null : task.id)}
+                            title={people.length ? people.map((m) => m.name).join(", ") : "Assign this subtask"}
+                            className="flex items-center shrink-0" style={{ padding: people.length ? "0 2px" : 0 }}>
+                            {people.length ? people.slice(0, 3).map((m, k) => (
+                              <span key={m.id} className="rounded-full flex items-center justify-center text-[9px] font-semibold"
+                                style={{ height: 22, width: 22, background: m.c, color: "#fff", marginLeft: k ? -7 : 0, border: "2px solid var(--card)" }}>{m.i}</span>
+                            )) : (
+                              <span className="rounded-full flex items-center justify-center"
+                                style={{ height: 22, width: 22, border: "1.5px dashed var(--faint)", color: "var(--faint)" }}><Plus size={11} /></span>
+                            )}
+                            {people.length > 3 && <span className="text-[10px] font-semibold ml-1" style={{ color: "var(--muted)" }}>+{people.length - 3}</span>}
                           </button>
+
                           {subPicker === task.id && (
-                            <span className="absolute right-0 top-full z-30 mt-1 rounded-xl p-1.5 grid gap-0.5 shadow-xl" style={{ ...panel, minWidth: 172 }}>
-                              <button onClick={() => setSubAssignee(item, task, "")} className="tp-row flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs text-left" style={{ color: "var(--text-2)" }}>
-                                <span className="rounded-full flex items-center justify-center" style={{ height: 19, width: 19, border: "1.5px dashed var(--faint)" }}><Minus size={10} /></span> Unassigned
-                              </button>
-                              {roster.map((m) => (
-                                <button key={m.id} onClick={() => setSubAssignee(item, task, m.id)} className="tp-row flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs text-left" style={{ color: "var(--text-2)" }}>
-                                  <span className="rounded-full flex items-center justify-center text-[8px] font-semibold" style={{ height: 19, width: 19, background: m.c, color: "#fff" }}>{m.i}</span> {m.name}
-                                </button>
-                              ))}
+                            <span className="absolute right-0 top-full z-30 mt-1 rounded-xl p-1.5 grid gap-0.5 shadow-xl" style={{ ...panel, minWidth: 190, maxHeight: 230, overflowY: "auto" }}>
+                              {roster.map((m) => {
+                                const picked = on.includes(m.id);
+                                return (
+                                  <button key={m.id} onClick={() => toggleSubAssignee(item, task, m.id)}
+                                    className="tp-row flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs text-left"
+                                    style={{ color: "var(--text-2)", background: picked ? "var(--col)" : "transparent" }}>
+                                    <span className="rounded-full flex items-center justify-center text-[8px] font-semibold shrink-0" style={{ height: 19, width: 19, background: m.c, color: "#fff" }}>{m.i}</span>
+                                    <span className="flex-1 min-w-0 truncate">{m.name}</span>
+                                    {picked && <Check size={12} style={{ color: "#3FA37A" }} />}
+                                  </button>
+                                );
+                              })}
+                              {!roster.length && <span className="px-2 py-1.5 text-xs" style={{ color: "var(--muted)" }}>No one in that department yet.</span>}
                             </span>
                           )}
                         </div>
@@ -1231,11 +1402,11 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         </div>
       </div>
     );
-    rows.push(zone(i + 1));
-  });
+  };
+
 
   return (
-    <div className="max-w-[880px]">
+    <div style={{ maxWidth: 1120 }}>
       {flow.desc && <p className="text-sm leading-relaxed mb-3" style={{ color: "var(--text-2)", maxWidth: "62ch" }}>{flow.desc}</p>}
       <p className="text-xs leading-relaxed mb-4" style={{ color: "var(--muted)", maxWidth: "70ch" }}>
         Targets follow the SII work week — Mon to Fri 8:00 AM to 6:36 PM, last working day of the week 7:00 AM to 5:36 PM, breaks excluded.
@@ -1248,9 +1419,67 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         </div>
       )}
 
-      {rows}
+      {zone(0)}
 
-      <div className="flex gap-2.5 mt-4" style={{ paddingLeft: 112 }}>
+      {stages.map((stage, si) => {
+        const fanned = stage.lanes.length > 1;
+        const slowest = stage.lanes
+          .flatMap((ln) => ln.steps.map(({ item }) => schedule[item.id]?.end).filter(Boolean))
+          .sort((a, b) => b.getTime() - a.getTime())[0];
+        const startsAt = stage.lanes
+          .flatMap((ln) => ln.steps.map(({ item }) => schedule[item.id]?.start).filter(Boolean))
+          .sort((a, b) => a.getTime() - b.getTime())[0];
+
+        const lanes = (
+          <div style={fanned
+            ? { display: "flex", gap: 14, alignItems: "flex-start", overflowX: "auto" }
+            : undefined}>
+            {stage.lanes.map((lane) => (
+              <div key={lane.section?.id || `lane${lane.index}`}
+                style={fanned ? { flex: "1 1 0", minWidth: 300 } : undefined}>
+                {lane.section && sectionRow(lane.section, lane.index, stage.lanes.length)}
+                {zone(lane.index + 1)}
+                {lane.steps.map(({ item, index }) => (
+                  <Fragment key={item.id}>
+                    {stepRow(item, index)}
+                    {zone(index + 1)}
+                  </Fragment>
+                ))}
+              </div>
+            ))}
+          </div>
+        );
+
+        if (!fanned) return <Fragment key={`st${si}`}>{lanes}</Fragment>;
+
+        /* A fanned stage is drawn as one band, so it reads as a single moment
+           in the playbook rather than as three separate sections. */
+        return (
+          <div key={`st${si}`} className="mb-2">
+            <div className="rounded-2xl p-3.5"
+              style={{ border: "1px dashed rgba(229,62,48,.3)", background: "rgba(229,62,48,.035)" }}>
+              <p className="flex items-center gap-2.5 text-[11px] font-bold uppercase tracking-wider mb-3 ml-0.5" style={{ color: "#F0784B" }}>
+                {stage.lanes.length} at the same time
+                {startsAt && (
+                  <span className="font-medium normal-case tracking-normal text-[11.5px]" style={{ color: "var(--muted)" }}>
+                    — all start {fmtDay(startsAt)}, {fmtTime(startsAt)}
+                  </span>
+                )}
+              </p>
+              {lanes}
+            </div>
+            {slowest && (
+              <div className="flex items-center gap-2.5 mt-3 mb-1 text-[11.5px]" style={{ color: "var(--muted)" }}>
+                <span className="flex-1" style={{ height: 1, background: "var(--border)" }} />
+                <span>the next step waits for the slowest lane — {fmtDay(slowest)}, {fmtTime(slowest)}</span>
+                <span className="flex-1" style={{ height: 1, background: "var(--border)" }} />
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      <div className="flex gap-2.5 mt-4">
         <button onClick={() => setStepModal({ mode: "new", index: null, step: blankStep(meta?.activeDept) })}
           className="tp-ib flex-1 rounded-2xl px-4 py-3 text-sm font-medium flex items-center justify-center gap-2" style={{ border: "1px dashed var(--border)", color: "var(--text-2)" }}>
           <Plus size={16} /> Add a step
@@ -1514,6 +1743,21 @@ function SectionModal({ data, departments, onClose, onSave }) {
         <label className="block"><span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Title text</span>
           <input autoFocus value={sec.label} onChange={(e) => setSec((s) => ({ ...s, label: e.target.value }))} placeholder="e.g. Over to Marketing"
             className="mt-1 w-full rounded-lg px-3 py-2 text-sm outline-none" style={field} /></label>
+
+        {/* The one control that turns a stage into a fan-out. */}
+        <label className="flex items-start gap-2.5 rounded-xl px-3 py-2.5 cursor-pointer"
+          style={{ background: "var(--col)", border: `1px solid ${sec.alongside ? "rgba(229,62,48,.35)" : "var(--border)"}` }}>
+          <input type="checkbox" checked={!!sec.alongside} className="mt-0.5"
+            onChange={(e) => setSec((s) => ({ ...s, alongside: e.target.checked }))} />
+          <span>
+            <span className="block text-sm font-medium" style={{ color: "var(--text)" }}>Runs alongside the section above</span>
+            <span className="block text-xs mt-0.5" style={{ color: "var(--muted)" }}>
+              Puts this beside it as another lane of the same step instead of below it. Both start together, and
+              the step after waits for whichever lane finishes last.
+            </span>
+          </span>
+        </label>
+
         <div className="flex justify-end gap-2">
           <button onClick={onClose} className="tp-ib rounded-xl px-4 py-2 text-sm font-medium" style={{ color: "var(--text-2)" }}>Cancel</button>
           <button onClick={() => sec.label.trim() && onSave({ ...sec, label: sec.label.trim() })} className="tp-pill rounded-xl px-4 py-2 text-sm font-semibold" style={{ background: ACCENT, color: ON_ACCENT }}>
