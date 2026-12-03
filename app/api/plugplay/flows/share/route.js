@@ -47,17 +47,24 @@ export async function POST(request) {
     /* The sections the person sharing it has folded away, sent from their own
        board, so a link made from the board as it looks keeps that shape. */
     const folded = Array.isArray(body.folded) ? body.folded : (was.folded || []);
+    /* Putting the limited and PIN-held sections in the public page as well.
+       Only ever set from here, by someone who may share, so an address can
+       never ask for them. */
+    const includeClosed = body.includeClosed === undefined
+      ? Boolean(was.includeClosed) : body.includeClosed === true;
 
     let updated = null;
     await mutateFlows(home, (flows) => {
       const index = flows.findIndex((flow) => flow.id === flowId);
       if (index < 0) throw new Error("Playbook not found.");
-      const share = { ...flows[index].share, enabled, mode, folded };
+      const share = { ...flows[index].share, enabled, mode, folded, includeClosed };
       updated = { ...flows[index], share, updatedAt: Date.now() };
 
       const verb = enabled !== !!was.enabled
         ? (enabled ? "turned on the public link" : "turned off the public link")
-        : "changed what the public link shows";
+        : includeClosed !== Boolean(was.includeClosed)
+          ? (includeClosed ? "put the limited and locked sections on the public link" : "took the limited and locked sections off the public link")
+          : "changed what the public link shows";
       updated = appendEvent(updated, { verb, subject: updated.name, kind: "edit" }, actor.id);
 
       const next = [...flows];
