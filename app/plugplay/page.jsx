@@ -245,6 +245,7 @@ function PlugPlayPageInner() {
   const [collapsed, setCollapsed] = useState({});
   const [pinModal, setPinModal] = useState(null);       // { mode, flowId, sectionId, label }
   const [accessModal, setAccessModal] = useState(null);
+  const [shareOpen, setShareOpen] = useState(false);
   const [sectionBusy, setSectionBusy] = useState("");
 
   const [stepModal, setStepModal] = useState(null);
@@ -439,6 +440,35 @@ function PlugPlayPageInner() {
     const next = typeof updater === "function" ? updater(flow.items) : updater;
     patchFlow(flow.id, { items: next }, event);
   }, [flow, patchFlow]);
+
+  /* ---------------------------- public link ------------------------------- */
+
+  /* Turning the link on or off, and choosing which board it shows. The folded
+     list goes with it, so "as it looks now" keeps the shape of this board. */
+  const shareAction = useCallback(async (patch) => {
+    if (!currentId) return false;
+    setSectionBusy("share");
+    setErr("");
+    try {
+      const res = await fetch("/api/plugplay/flows/share", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          flowId: currentId, home: homesRef.current[currentId] || undefined,
+          folded: Object.keys(collapsed).filter((id) => collapsed[id]),
+          ...patch,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Unable to change the public link.");
+      if (Array.isArray(body.flows)) { setFlows(body.flows); flowsEtag.current = null; }
+      return true;
+    } catch (e) {
+      setErr(e.message || "Unable to change the public link.");
+      return false;
+    } finally {
+      setSectionBusy("");
+    }
+  }, [currentId, collapsed]);
 
   /* --------------------------- section access ----------------------------- */
 
@@ -933,7 +963,7 @@ function PlugPlayPageInner() {
         {view === "flow" && flow ? (
           <FlowHeader {...{ flow, deptById, doneStatus, saveState, goList, playFlow, pauseFlow, stopFlow, archiveFlow,
             setHistoryOpen, setFlowModal, setConfirm, patchFlow, setView, setListTab,
-            onExportPng: exportPlaybookPng, onSendToLark: sendPlaybookToLark, imgBusy, setExpanded }} />
+            onExportPng: exportPlaybookPng, onSendToLark: sendPlaybookToLark, onShare: () => setShareOpen(true), imgBusy, setExpanded }} />
         ) : (
           <IndexHeader {...{ view, setView, listTab, setListTab, flowsIn, plugAdd, canEditPlugs: lib.canEdit }} />
         )}
@@ -995,6 +1025,10 @@ function PlugPlayPageInner() {
             else insertItem(section, sectionModal.index, { verb: "added the section", subject: section.label, kind: "edit" });
             setSectionModal(null);
           }} />
+      )}
+
+      {shareOpen && flow && (
+        <ShareModal flow={flow} onClose={() => setShareOpen(false)} run={shareAction} busy={sectionBusy === "share"} />
       )}
 
       {pinModal && (
@@ -1066,7 +1100,7 @@ function IndexHeader({ view, setView, listTab, setListTab, flowsIn, plugAdd, can
 }
 
 function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, pauseFlow, stopFlow, archiveFlow,
-  setHistoryOpen, setFlowModal, setConfirm, patchFlow, setView, setListTab, onExportPng, onSendToLark, imgBusy, setExpanded }) {
+  setHistoryOpen, setFlowModal, setConfirm, patchFlow, setView, setListTab, onExportPng, onSendToLark, onShare, imgBusy, setExpanded }) {
   const ds = (flow.depts || []).map((d) => deptById[d]).filter(Boolean);
   const steps = stepsOf(flow);
   const done = steps.filter((s) => s.status === doneStatus).length;
@@ -1148,6 +1182,15 @@ function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, p
             </button>
             {picMenu === "png" && pictureMenu((mode) => onExportPng(mode))}
           </span>
+
+          {/* A read-only link for anyone outside the workspace. */}
+          <button onClick={onShare}
+            className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5"
+            style={flow.share?.enabled
+              ? { background: "var(--col)", color: "var(--text)", border: "1px solid #F0784B" }
+              : { background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
+            <Link2 size={14} /> {flow.share?.enabled ? "Link on" : "Public link"}
+          </button>
 
           <span className="relative">
             <button onClick={() => setPicMenu(picMenu === "lark" ? "" : "lark")} disabled={!!imgBusy}
@@ -2238,6 +2281,89 @@ function StepModal({ data, departments, libs, loadLibrary, statuses, people, onC
         <div className="flex justify-end gap-2 pt-1">
           <button onClick={onClose} className="tp-ib rounded-xl px-4 py-2 text-sm font-medium" style={{ color: "var(--text-2)" }}>Cancel</button>
           <button onClick={save} className="tp-pill rounded-xl px-4 py-2 text-sm font-semibold" style={{ background: ACCENT, color: ON_ACCENT }}>{data.mode === "edit" ? "Save step" : "Add step"}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/* The public link. The token is the whole credential, so the link itself is
+   only shown to whoever may hand it out, and the page behind it is read only. */
+function ShareModal({ flow, onClose, run, busy }) {
+  const [copied, setCopied] = useState(false);
+  const share = flow.share || {};
+  const url = share.token && typeof window !== "undefined"
+    ? `${window.location.origin}/public/playbook/${share.token}` : "";
+
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1600); }
+    catch { /* a browser that will not allow it: the field is selectable */ }
+  };
+
+  return (
+    <Modal title="Public link" onClose={onClose} width="max-w-lg">
+      <div className="p-5 space-y-4">
+        <p className="text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
+          A read-only page anyone with the link can open, no sign-in. A section kept to chosen
+          departments and people, or held behind a PIN, never travels: it shows as a closed strip with a count.
+        </p>
+
+        <label className="flex items-start gap-2.5 rounded-xl px-3 py-2.5 cursor-pointer"
+          style={{ background: "var(--col)", border: `1px solid ${share.enabled ? "rgba(229,62,48,.35)" : "var(--border)"}` }}>
+          <input type="checkbox" checked={!!share.enabled} disabled={busy} className="mt-0.5"
+            onChange={(e) => run({ enabled: e.target.checked })} />
+          <span>
+            <span className="block text-sm font-medium" style={{ color: "var(--text)" }}>Anyone with the link can view this playbook</span>
+            <span className="block text-xs mt-0.5" style={{ color: "var(--muted)" }}>
+              Turn it off and the link stops working at once. Turning it back on gives the same link.
+            </span>
+          </span>
+        </label>
+
+        {share.enabled && (url ? (
+          <div className="flex gap-2">
+            <input readOnly value={url} onFocus={(e) => e.target.select()}
+              className="flex-1 min-w-0 rounded-lg px-3 py-2 text-xs outline-none" style={field} />
+            <button onClick={copy} className="tp-pill rounded-lg px-3 py-2 text-sm font-semibold shrink-0"
+              style={{ background: ACCENT, color: ON_ACCENT }}>{copied ? "Copied" : "Copy"}</button>
+            <a href={url} target="_blank" rel="noopener noreferrer"
+              className="tp-ib rounded-lg px-3 py-2 text-sm font-medium shrink-0 inline-flex items-center"
+              style={{ color: "var(--text-2)", border: "1px solid var(--border)" }}>Open</a>
+          </div>
+        ) : (
+          <p className="text-xs rounded-lg px-3 py-2" style={{ background: "var(--col)", color: "var(--muted)" }}>
+            The link is on. Ask an admin or your head of department for the address.
+          </p>
+        ))}
+
+        {share.enabled && (
+          <div className="space-y-2">
+            <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>What the link shows</span>
+            {[
+              ["all", "Every card", "Every section opens, apart from the ones kept to certain people."],
+              ["screen", "As it looks now", "Sections you have folded away stay closed, as they are on your board."],
+            ].map(([id, title, hint]) => (
+              <label key={id} className="flex items-start gap-2.5 rounded-xl px-3 py-2.5 cursor-pointer"
+                style={{ background: "var(--col)", border: `1px solid ${(share.mode || "all") === id ? "rgba(229,62,48,.35)" : "var(--border)"}` }}>
+                <input type="radio" name="share-mode" className="mt-0.5" disabled={busy}
+                  checked={(share.mode || "all") === id} onChange={() => run({ mode: id })} />
+                <span>
+                  <span className="block text-sm font-medium" style={{ color: "var(--text)" }}>{title}</span>
+                  <span className="block text-xs mt-0.5" style={{ color: "var(--muted)" }}>{hint}</span>
+                </span>
+              </label>
+            ))}
+            {share.mode === "screen" && (
+              <button onClick={() => run({ mode: "screen" })} disabled={busy}
+                className="tp-ib rounded-lg px-3 py-1.5 text-xs font-medium" style={{ color: "var(--text-2)" }}>
+                Update it to match my board now
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="flex justify-end pt-1">
+          <button onClick={onClose} className="tp-ib rounded-xl px-4 py-2 text-sm font-medium" style={{ color: "var(--text-2)" }}>Done</button>
         </div>
       </div>
     </Modal>
