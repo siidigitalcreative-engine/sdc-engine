@@ -15,7 +15,7 @@ const LANE_GAP = 16;
 const BAND_PAD = 14;
 const RAIL = 38;                // the numbered circle and the line under it
 const DOT = 26;
-const ROW_GAP = 12;
+const ROW_GAP = 10;   // the same gap the rows have top to bottom
 
 /* What one card gets when several share a row. Each still carries its own
    numbered rail, so that comes out of the width too. */
