@@ -319,11 +319,14 @@ export function buildPlaybookImage(payload = {}) {
       {(lane.rows || []).map((row, ri) => {
         const cw = rowCardWidth(width, row.length);
         const last = ri === (lane.rows || []).length - 1;
+        /* The line runs to the next number, so it follows the row's height,
+           not the first card's: the card beside it may be the taller one. */
+        const rowH = row.reduce((tall, step) => Math.max(tall, stepHeight(step, cw)), 0);
         return (
           <div key={ri} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}>
             {row.map((step, k) => (
               <div key={k} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0, marginRight: k === row.length - 1 ? 0 : ROW_GAP }}>
-                {k === 0 ? rail(step, stepHeight(step, cw), last) : null}
+                {k === 0 ? rail(step, rowH, last) : null}
                 {stepCard(step, cw, k)}
               </div>
             ))}
