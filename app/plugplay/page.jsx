@@ -7,7 +7,7 @@ import {
   Plus, X, Search, Trash2, Pencil, GripVertical, ChevronDown, ChevronRight, ChevronLeft,
   Link2, Clock, Check, AlertCircle, Puzzle, Play, Pause, Square, Archive, RotateCcw,
   BookOpen, Minus, Settings, Lock, Image as ImageIcon, Send } from "lucide-react";
-import { scheduleItems, stagesOf, upcomingHolidays } from "../lib/work-calendar";
+import { rowsOf, scheduleItems, stagesOf, upcomingHolidays } from "../lib/work-calendar";
 import { useLarkSend } from "../LarkSend";
 
 const ACCENT = "linear-gradient(135deg,#FFAA62 0%,#E53E30 100%)";
@@ -152,7 +152,8 @@ function PlugPlayPageInner() {
   const [expanded, setExpanded] = useState({});
   const [statusMenu, setStatusMenu] = useState(null);
   const [subPicker, setSubPicker] = useState(null);
-  const [subDrag, setSubDrag] = useState(null);   // { stepId, index } while a subtask is being moved
+  const [subDrag, setSubDrag] = useState(null);     // { stepId, index } while a subtask is being moved
+  const [besideAt, setBesideAt] = useState(null);   // index of the card a drop would sit beside
   const [subDraft, setSubDraft] = useState({});
   const [drag, setDrag] = useState(null);
   const [dropAt, setDropAt] = useState(null);
@@ -492,6 +493,7 @@ function PlugPlayPageInner() {
   const onCanvasDragOver = (e) => {
     if (!drag) return;
     e.preventDefault();
+    if (besideAt !== null) setBesideAt(null);
     e.dataTransfer.dropEffect = drag.kind === "item" ? "move" : "copy";
     const at = zoneFromPoint(e.clientY);
     if (at !== dropAt) setDropAt(at);
@@ -517,10 +519,46 @@ function PlugPlayPageInner() {
         if (from < 0) return list;
         const next = [...list];
         const [moved] = next.splice(from, 1);
-        next.splice(Math.max(0, Math.min(next.length, index > from ? index - 1 : index)), 0, moved);
+        // back in the stack, so it is no longer beside anything
+        next.splice(Math.max(0, Math.min(next.length, index > from ? index - 1 : index)), 0,
+          moved.kind === "step" ? { ...moved, beside: false } : moved);
         return next;
       }, { verb: it?.kind === "section" ? "moved the section" : "reordered", subject: it?.kind === "section" ? it.label : it?.title, kind: "step" });
     }
+  };
+
+  /* Dropped on the right-hand edge of a card: the dragged thing becomes a
+     column next to that card instead of a row under it. This is the whole of
+     how a stage fans out, so nothing has to be ticked anywhere. */
+  const dropBeside = (index) => {
+    const d = drag;
+    setDrag(null); setDropAt(null); setBesideAt(null);
+    if (!d) return;
+
+    if (d.kind === "plug") {
+      const tpl = libs[d.dept]?.templates.find((t) => t.id === d.id);
+      if (tpl) insertItem({ ...stepFromPlug(tpl, d.dept), beside: true }, index + 1,
+        { verb: "plugged in alongside", subject: tpl.title, kind: "plug" });
+      return;
+    }
+    if (d.kind === "blank") {
+      setStepModal({ mode: "new", index: index + 1, step: { ...blankStep(d.dept), beside: true } });
+      return;
+    }
+    if (d.kind !== "item") return;                       // a divider cannot sit beside a card
+
+    const it = flow?.items.find((x) => x.id === d.id);
+    if (!it || it.kind === "section") return;
+    setItems((list) => {
+      const from = list.findIndex((x) => x.id === d.id);
+      if (from < 0) return list;
+      const next = [...list];
+      const [moved] = next.splice(from, 1);
+      // taking it out shifts the target left when it sat above
+      const to = from < index ? index : index + 1;
+      next.splice(Math.max(0, Math.min(next.length, to)), 0, { ...moved, beside: true });
+      return next;
+    }, { verb: "moved alongside", subject: it.title, kind: "step" });
   };
 
   /* ------------------------------- plugs page ------------------------------ */
@@ -647,7 +685,7 @@ function PlugPlayPageInner() {
             label: lane.section?.label || "",
             color: lane.section?.dept ? (deptById[lane.section.dept]?.color || "") : "",
             alongside: !!lane.section?.alongside,
-            steps: lane.steps.map(({ item }) => {
+            rows: rowsOf(lane.steps).map((row) => row.map(({ item }) => {
               const st = statusById[item.status] || FALLBACK_STATUS;
               const ty = (libs[item.dept]?.types || []).find((t) => t.id === item.type);
               const end = sched[item.id]?.end;
@@ -667,7 +705,7 @@ function PlugPlayPageInner() {
                   people: (t.assignees || []).map(person).filter(Boolean).map((m) => ({ i: m.initials || m.i, c: m.color || m.c, name: m.name })),
                 })),
               };
-            }),
+            })),
           })),
           }));
         })(),
@@ -741,7 +779,7 @@ function PlugPlayPageInner() {
           )}
           {view === "flow" && flow && (
             <FlowCanvas {...{ flow, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
-              drag, setDrag, dropAt, dropStyle, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
+              drag, setDrag, dropAt, dropStyle, besideAt, setBesideAt, dropBeside, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
               setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
               toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta }} />
           )}
@@ -1178,7 +1216,7 @@ function PlugsPage({ meta, tplDept, setTplDept, lib, tplFilter, setTplFilter, ty
 /* ------------------------------- flow canvas ------------------------------- */
 
 function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
-  drag, setDrag, dropAt, dropStyle, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
+  drag, setDrag, dropAt, dropStyle, besideAt, setBesideAt, dropBeside, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
   setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
   toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta }) {
 
@@ -1238,6 +1276,33 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         </div>
       );
   };
+
+  /* While something is being dragged, every card grows a landing strip on its
+     right. It takes real space in the row rather than floating over the edge,
+     which is what made the first version impossible to hit. Dropping on it
+     puts the card in a column next to that one. */
+  const besideTarget = (index) => (
+    <div key={`beside-${index}`}
+      onDragOver={(e) => {
+        e.preventDefault(); e.stopPropagation();
+        e.dataTransfer.dropEffect = drag?.kind === "item" ? "move" : "copy";
+        if (dropAt !== null) setDropAt(null);
+        if (besideAt !== index) setBesideAt(index);
+      }}
+      onDragLeave={() => setBesideAt((v) => (v === index ? null : v))}
+      onDrop={(e) => { e.preventDefault(); e.stopPropagation(); dropBeside(index); }}
+      className="flex flex-col items-center justify-center text-[11px] font-semibold text-center"
+      style={{
+        flex: "0 0 128px", alignSelf: "stretch", minHeight: 104, borderRadius: 16,
+        border: `2px dashed ${besideAt === index ? "#E53E30" : "var(--border)"}`,
+        background: besideAt === index ? "rgba(229,62,48,.12)" : "transparent",
+        color: besideAt === index ? "#E53E30" : "var(--faint)",
+        transition: "background .12s ease",
+      }}>
+      <Plus size={18} />
+      <span className="mt-1 px-2 leading-tight">Column<br />beside this</span>
+    </div>
+  );
 
   const stepRow = (item, i) => {
     const num = stepNo[item.id];
@@ -1480,12 +1545,31 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                 style={fanned ? { flex: "1 1 0", minWidth: 300 } : undefined}>
                 {lane.section && sectionRow(lane.section, lane.index, stage.lanes.length)}
                 {zone(lane.index + 1)}
-                {lane.steps.map(({ item, index }) => (
-                  <Fragment key={item.id}>
-                    {stepRow(item, index)}
-                    {zone(index + 1)}
-                  </Fragment>
-                ))}
+                {rowsOf(lane.steps).map((row) => {
+                  const fan = row.length > 1;
+                  const line = (
+                    <div style={{ display: "flex", gap: 12, alignItems: "stretch" }}>
+                      {row.map(({ item, index }) => (
+                        <Fragment key={item.id}>
+                          <div style={{ flex: "1 1 0", minWidth: 0 }}>{stepRow(item, index)}</div>
+                          {drag && drag.id !== item.id && besideTarget(index)}
+                        </Fragment>
+                      ))}
+                    </div>
+                  );
+                  return (
+                    <Fragment key={row[0].item.id}>
+                      {fan ? (
+                        /* A fan-out: every card in the row starts together. */
+                        <div className="rounded-2xl p-2.5"
+                          style={{ border: "1px dashed rgba(229,62,48,.3)", background: "rgba(229,62,48,.035)" }}>
+                          {line}
+                        </div>
+                      ) : line}
+                      {zone(row[row.length - 1].index + 1)}
+                    </Fragment>
+                  );
+                })}
               </div>
             ))}
           </div>
