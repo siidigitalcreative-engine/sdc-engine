@@ -2317,7 +2317,7 @@ function ShareModal({ flow, canShare, onClose, run, busy }) {
       <div className="p-5 space-y-4">
         <p className="text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
           A read-only page anyone with the link can open, no sign-in. A section kept to chosen
-          departments and people, or held behind a PIN, never travels: it shows as a closed strip with a count.
+          departments and people, or held behind a PIN, stays closed unless you say otherwise below.
         </p>
 
         <label className="flex items-start gap-2.5 rounded-xl px-3 py-2.5 cursor-pointer"
@@ -2374,9 +2374,24 @@ function ShareModal({ flow, canShare, onClose, run, busy }) {
             ))}
             <p className="text-xs leading-relaxed" style={{ color: "var(--muted)" }}>
               A link sent to Lark beside a picture shows whatever that picture showed, so the two always agree.
-              This choice is for the plain link above. Folding is tidiness either way: a section kept to chosen
-              people, or held behind a PIN, stays out of the page whichever view is open.
+              This choice is for the plain link above.
             </p>
+
+            {/* The one thing neither view can decide, because publishing work
+                that was deliberately closed should be said out loud. */}
+            <label className="flex items-start gap-2.5 rounded-xl px-3 py-2.5 cursor-pointer"
+              style={{ background: "var(--col)", border: `1px solid ${share.includeClosed ? "rgba(229,83,110,.45)" : "var(--border)"}` }}>
+              <input type="checkbox" checked={!!share.includeClosed} disabled={busy || !canShare} className="mt-0.5"
+                onChange={(e) => run({ includeClosed: e.target.checked })} />
+              <span>
+                <span className="block text-sm font-medium" style={{ color: "var(--text)" }}>Include the limited and PIN-locked sections</span>
+                <span className="block text-xs mt-0.5 leading-snug" style={{ color: share.includeClosed ? "#E5536E" : "var(--muted)" }}>
+                  {share.includeClosed
+                    ? "On. Everything in this playbook is in the page, including the sections kept to certain people and the ones behind a PIN."
+                    : "Off. Those sections show as a closed strip with a count, and their cards never leave the server."}
+                </span>
+              </span>
+            </label>
 
             {share.mode === "screen" && canShare && (
               <button onClick={() => run({ mode: "screen" })} disabled={busy}
