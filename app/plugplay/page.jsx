@@ -38,6 +38,11 @@ const unitLabel = (unitId, duration) => {
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const FALLBACK_STATUS = { id: "todo", name: "To Do", color: "#8E8A96", soft: "#ECEBEE" };
 
+/* The space between one row and the next, both sideways and top to bottom.
+   The line under a step's number reaches exactly this far past its own row, so
+   it meets the next number instead of stopping short of it. */
+const ROW_GAP = 18;
+
 const field = { background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text)" };
 const panel = { background: "var(--card)", border: "1px solid var(--border)" };
 
@@ -1323,7 +1328,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
     const on = dropAt === i;
     const style = dropStyle();
     return (
-      <div key={`z${i}`} style={{ height: on ? (style === "line" ? 26 : 44) : 18, paddingLeft: 112, display: "flex", alignItems: "center", transition: "height .1s ease" }}>
+      <div key={`z${i}`} style={{ height: on ? (style === "line" ? 26 : 44) : ROW_GAP, paddingLeft: 112, display: "flex", alignItems: "center", transition: "height .1s ease" }}>
         {on && (style === "line"
           ? <span style={{ flex: "1 1 auto", height: 3, borderRadius: 3, background: "#E53E30", boxShadow: "0 0 12px rgba(229,62,48,.6)" }} />
           : <span className="flex-1 h-full flex items-center justify-center text-xs font-medium" style={{ border: "2px dashed #E53E30", borderRadius: 14, color: "#E53E30", background: "rgba(229,62,48,.07)" }}>Drop here</span>)}
@@ -1453,7 +1458,10 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
               style={{ height: 30, width: 30, background: isDone ? st.color : "var(--card)", color: isDone ? "#fff" : st.color, border: `2px solid ${st.color}` }}>
               {isDone ? <Check size={14} /> : num}
             </span>
-            {!last && <span className="flex-1" style={{ width: 2, background: "var(--grid)", minHeight: 14 }} />}
+            {/* The negative margin carries the line down through the gap below
+                the row, so it runs into the next number rather than stopping
+                at the bottom of this card. */}
+            {!last && <span className="flex-1" style={{ width: 2, background: "var(--grid)", minHeight: 14, marginBottom: -ROW_GAP }} />}
           </div>
         ) : null}
 
@@ -1670,7 +1678,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                 {rowsOf(lane.steps).map((row) => {
                   const fan = row.length > 1;
                   const line = (
-                    <div style={{ display: "flex", gap: 18, alignItems: "stretch" }}>
+                    <div style={{ display: "flex", gap: ROW_GAP, alignItems: "stretch", position: "relative" }}>
                       {row.map(({ item, index }) => (
                         <Fragment key={item.id}>
                           <div style={{ flex: "1 1 0", minWidth: 0 }}>{stepRow(item, index)}</div>
@@ -1682,9 +1690,15 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                   return (
                     <Fragment key={row[0].item.id}>
                       {fan ? (
-                        /* A fan-out: every card in the row starts together. */
-                        <div className="rounded-2xl p-2.5"
-                          style={{ border: "1px dashed rgba(229,62,48,.3)", background: "rgba(229,62,48,.035)" }}>
+                        /* A fan-out: every card in the row starts together. The
+                           marker is drawn over the row rather than around it,
+                           so it takes no space of its own and the numbers stay
+                           on the same line as every other row's. */
+                        <div style={{ position: "relative" }}>
+                          <span aria-hidden className="rounded-2xl" style={{
+                            position: "absolute", inset: -7, pointerEvents: "none",
+                            border: "1px dashed rgba(229,62,48,.3)", background: "rgba(229,62,48,.035)",
+                          }} />
                           {line}
                         </div>
                       ) : line}
