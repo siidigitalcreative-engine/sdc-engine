@@ -1345,17 +1345,17 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         </div>
         )}
 
-        <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
-          {num ? (
-            <>
-              <span className="rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
-                style={{ height: 30, width: 30, background: isDone ? st.color : "var(--card)", color: isDone ? "#fff" : st.color, border: `2px solid ${st.color}` }}>
-                {isDone ? <Check size={14} /> : num}
-              </span>
-              {!last && <span className="flex-1" style={{ width: 2, background: "var(--grid)", minHeight: 14 }} />}
-            </>
-          ) : null}
-        </div>
+        {/* Only the card that carries the row's number gets a rail. Leaving an
+            empty one behind is what pushed side-by-side cards apart. */}
+        {num ? (
+          <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
+            <span className="rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
+              style={{ height: 30, width: 30, background: isDone ? st.color : "var(--card)", color: isDone ? "#fff" : st.color, border: `2px solid ${st.color}` }}>
+              {isDone ? <Check size={14} /> : num}
+            </span>
+            {!last && <span className="flex-1" style={{ width: 2, background: "var(--grid)", minHeight: 14 }} />}
+          </div>
+        ) : null}
 
         <div className="flex-1 min-w-0 pb-0.5">
           <div draggable
@@ -1559,7 +1559,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                 {rowsOf(lane.steps).map((row) => {
                   const fan = row.length > 1;
                   const line = (
-                    <div style={{ display: "flex", gap: 12, alignItems: "stretch" }}>
+                    <div style={{ display: "flex", gap: 18, alignItems: "stretch" }}>
                       {row.map(({ item, index }) => (
                         <Fragment key={item.id}>
                           <div style={{ flex: "1 1 0", minWidth: 0 }}>{stepRow(item, index)}</div>
