@@ -88,7 +88,7 @@ function Chip({ color, soft, outline, children, title }) {
     ? { background: "transparent", border: "1px solid var(--border)", color: "var(--text-2)" }
     : { background: soft || "var(--col)", color: color || "var(--text-2)" };
   return (
-    <span title={title} className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap" style={style}>
+    <span title={title} className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap tp-clip" style={style}>
       {children}
     </span>
   );
@@ -103,7 +103,7 @@ function ToolChip({ tool, size = 15 }) {
   return (
     <a href={tool.url} target="_blank" rel="noopener noreferrer" title={tool.url}
       onClick={(e) => e.stopPropagation()}
-      className="inline-flex items-center gap-1.5 rounded-full pl-1 pr-2.5 py-1 text-xs font-medium whitespace-nowrap"
+      className="inline-flex items-center gap-1.5 rounded-full pl-1 pr-2.5 py-1 text-xs font-medium whitespace-nowrap tp-clip"
       style={{ background: "var(--col)", color: "var(--text-2)" }}>
       {icon && !broken ? (
         <img src={icon} alt="" width={size} height={size} onError={() => setBroken(true)}
@@ -1791,14 +1791,14 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
 
               {/* Subtasks and progress share one line; a step without subtasks has neither. */}
               {item.subtasks.length > 0 && (
-                <button onClick={() => setExpanded((x) => ({ ...x, [item.id]: !open }))} className="flex items-center gap-2.5 w-full mt-3 text-xs" style={{ color: "var(--text-2)" }}>
-                  <span className="inline-flex items-center gap-1.5 font-medium whitespace-nowrap">
+                <button onClick={() => setExpanded((x) => ({ ...x, [item.id]: !open }))} className="flex items-center gap-2.5 w-full min-w-0 mt-3 text-xs" style={{ color: "var(--text-2)" }}>
+                  <span className="inline-flex items-center gap-1.5 font-medium whitespace-nowrap shrink-0">
                     {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />} Subtasks <span className="font-semibold tabular-nums">{subDone}/{item.subtasks.length}</span>
                   </span>
-                  <span className="flex-1 rounded-full overflow-hidden" style={{ height: 6, background: "var(--grid)" }}>
+                  <span className="rounded-full overflow-hidden" style={{ flex: "1 1 0", minWidth: 0, height: 6, background: "var(--grid)" }}>
                     <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: st.color, transition: "width .25s ease" }} />
                   </span>
-                  <span className="font-semibold tabular-nums" style={{ color: "var(--text)" }}>{pct}%</span>
+                  <span className="font-semibold tabular-nums shrink-0" style={{ color: "var(--text)" }}>{pct}%</span>
                 </button>
               )}
 
@@ -1978,10 +1978,10 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                 {rowsOf(lane.steps).map((row) => {
                   const fan = row.length > 1;
                   const line = (
-                    <div style={{ display: "flex", gap: ROW_GAP, alignItems: "stretch", position: "relative" }}>
+                    <div className="tp-fan">
                       {row.map(({ item, index }) => (
                         <Fragment key={item.id}>
-                          <div style={{ flex: "1 1 0", minWidth: 0 }}>{stepRow(item, index)}</div>
+                          <div className="tp-fan-cell">{stepRow(item, index)}</div>
                           {drag && drag.id !== item.id && besideTarget(index)}
                         </Fragment>
                       ))}
