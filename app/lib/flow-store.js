@@ -181,7 +181,22 @@ function normalizeSkus(list) {
   return out.slice(0, 300);
 }
 
+/* Where a playbook came from, when something else made it. Kept so the same
+   announcement arriving twice does not make a second playbook, and so the
+   board can say where this one came from. */
+function normalizeSource(source) {
+  const app = clean(source?.app, 30);
+  if (!app) return null;
+  return {
+    app,
+    ...(source?.key ? { key: clean(source.key, 120) } : {}),
+    ...(source?.label ? { label: clean(source.label, 120) } : {}),
+    at: stamp(source?.at) || Date.now(),
+  };
+}
+
 function normalizeFlow(flow = {}) {
+  const source = normalizeSource(flow.source);
   const depts = [...new Set((Array.isArray(flow.depts) ? flow.depts : []).filter(isValidDeptId).map(String))].slice(0, 12);
   return {
     id: String(flow.id || id("flow")),
@@ -208,6 +223,10 @@ function normalizeFlow(flow = {}) {
        list, has no run clock of its own, and is what new playbooks are copied
        from, by hand or by another tool handing over a new product. */
     ...(flow.isTemplate ? { isTemplate: true } : {}),
+    /* The one template the SKU app copies when a container is announced.
+       Only meaningful on a template. */
+    ...(flow.skuTemplate ? { skuTemplate: true } : {}),
+    ...(source ? { source } : {}),
     ...(flow.archived ? { archived: true } : {}),
     ...(flow.deleted ? { deleted: true } : {}),
     ...(stamp(flow.deletedAt) ? { deletedAt: stamp(flow.deletedAt) } : {}),
