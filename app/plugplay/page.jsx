@@ -6,7 +6,7 @@ import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } fr
 import {
   Plus, X, Search, Trash2, Pencil, GripVertical, ChevronDown, ChevronRight, ChevronLeft,
   Link2, Clock, Check, AlertCircle, Puzzle, Play, Pause, Square, Archive, RotateCcw,
-  BookOpen, Minus, Settings, Lock, Image as ImageIcon, Send } from "lucide-react";
+  BookOpen, Minus, Settings, Lock, Unlock, Users, Image as ImageIcon, Send } from "lucide-react";
 import { rowsOf, scheduleItems, stagesOf, upcomingHolidays } from "../lib/work-calendar";
 import { normalizeTools, toolIcon, toolNameFrom, withScheme } from "../lib/tool-links";
 import { useLarkSend } from "../LarkSend";
@@ -239,6 +239,14 @@ function PlugPlayPageInner() {
   const [saveState, setSaveState] = useState("idle");
   const [, setTick] = useState(0);
 
+  /* A section can be folded away, locked behind a PIN, or kept to certain
+     departments and people. The folding is this person's own view of the
+     board; the other two are settings on the playbook itself. */
+  const [collapsed, setCollapsed] = useState({});
+  const [pinModal, setPinModal] = useState(null);       // { mode, flowId, sectionId, label }
+  const [accessModal, setAccessModal] = useState(null);
+  const [sectionBusy, setSectionBusy] = useState("");
+
   const [stepModal, setStepModal] = useState(null);
   const [sectionModal, setSectionModal] = useState(null);
   const [flowModal, setFlowModal] = useState(null);
@@ -421,6 +429,52 @@ function PlugPlayPageInner() {
     const next = typeof updater === "function" ? updater(flow.items) : updater;
     patchFlow(flow.id, { items: next }, event);
   }, [flow, patchFlow]);
+
+  /* --------------------------- section access ----------------------------- */
+
+  /* Which sections this person keeps folded away. Their own view, kept in this
+     browser, so everyone can set the board up the way they like without
+     changing it for anyone else. */
+  const collapseKey = meta?.me ? `sdc-pb-folded:${meta.me}` : "";
+  useEffect(() => {
+    if (!collapseKey) return;
+    try { setCollapsed(JSON.parse(window.localStorage.getItem(collapseKey) || "{}") || {}); }
+    catch { setCollapsed({}); }
+  }, [collapseKey]);
+
+  const toggleCollapsed = useCallback((sectionId) => {
+    setCollapsed((current) => {
+      const next = { ...current };
+      if (next[sectionId]) delete next[sectionId]; else next[sectionId] = true;
+      try { if (collapseKey) window.localStorage.setItem(collapseKey, JSON.stringify(next)); } catch { /* private window */ }
+      return next;
+    });
+  }, [collapseKey]);
+
+  /* Locking, unlocking and the viewer list all go to their own route, which
+     checks the person against the section before it changes anything. The
+     answer carries the playbooks back as this person may now see them. */
+  const sectionAction = useCallback(async (payload) => {
+    setSectionBusy(payload.sectionId || "busy");
+    setErr("");
+    try {
+      const res = await fetch("/api/plugplay/flows/section", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Unable to change this section.");
+      if (Array.isArray(body.flows)) {
+        setFlows(body.flows);
+        flowsEtag.current = null;         // what this person may see has changed
+      }
+      return true;
+    } catch (e) {
+      setErr(e.message || "Unable to change this section.");
+      return false;
+    } finally {
+      setSectionBusy("");
+    }
+  }, []);
 
   /* ----------------------------- run controls ----------------------------- */
 
@@ -778,6 +832,16 @@ function PlugPlayPageInner() {
             color: lane.section?.dept ? (deptById[lane.section.dept]?.color || "") : "",
             alongside: !!lane.section?.alongside,
             rows: rowsOf(lane.steps).map((row) => { n += 1; return row.map(({ item }, k) => {
+              /* A card from a section this person may not read keeps its place
+                 and its number in the picture, and says only that. */
+              if (item.locked) {
+                return {
+                  no: k === 0 ? n : null, title: "Hidden", desc: "", priority: "",
+                  statusName: "", statusColor: "#6B6775", statusSoft: "#ECEBEE", done: false,
+                  deptName: deptById[item.dept]?.name || "", typeName: "", duration: "",
+                  when: null, people: [], subtasks: [], tools: [],
+                };
+              }
               const st = statusById[item.status] || FALLBACK_STATUS;
               const ty = (libs[item.dept]?.types || []).find((t) => t.id === item.type);
               const end = sched[item.id]?.end;
@@ -872,7 +936,8 @@ function PlugPlayPageInner() {
             <FlowCanvas {...{ flow, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
               drag, setDrag, dropAt, dropStyle, besideAt, setBesideAt, dropBeside, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
               setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
-              toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta }} />
+              toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta,
+              collapsed, toggleCollapsed, setPinModal, setAccessModal, sectionBusy }} />
           )}
         </section>
 
@@ -906,6 +971,15 @@ function PlugPlayPageInner() {
             else insertItem(section, sectionModal.index, { verb: "added the section", subject: section.label, kind: "edit" });
             setSectionModal(null);
           }} />
+      )}
+
+      {pinModal && (
+        <PinModal data={pinModal} onClose={() => setPinModal(null)} run={sectionAction} busy={!!sectionBusy} />
+      )}
+
+      {accessModal && (
+        <SectionAccessModal data={accessModal} departments={meta?.departments || []} people={meta?.people || []}
+          deptById={deptById} onClose={() => setAccessModal(null)} run={sectionAction} busy={!!sectionBusy} />
       )}
 
       {flowModal && (
@@ -1316,7 +1390,8 @@ function PlugsPage({ meta, tplDept, setTplDept, lib, tplFilter, setTplFilter, ty
 function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
   drag, setDrag, dropAt, dropStyle, besideAt, setBesideAt, dropBeside, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
   setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
-  toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta }) {
+  toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta,
+  collapsed, toggleCollapsed, setPinModal, setAccessModal, sectionBusy }) {
 
   const running = !!flow.startedAt;
   const hols = upcomingHolidays(3).map((h) => {
@@ -1357,28 +1432,94 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
     })));
   }
 
+  /* An admin anywhere, or the head of the department that owns the section.
+     The server checks this again before it changes anything; this only
+     decides which buttons are worth showing. */
+  const managesSection = (section) => Boolean(meta?.isAdmin)
+    || (meta?.manageable || []).includes(section?.dept || flow.depts?.[0] || "");
+
   const sectionRow = (item, i, laneCount) => {
       const dp = item.dept ? deptById[item.dept] : null;
       let n = 0;
       for (let k = i + 1; k < flow.items.length && flow.items[k].kind !== "section"; k += 1) n += 1;
+      const folded = !!collapsed[item.id];
+      const manages = managesSection(item);
+      const chosen = item.access?.mode === "chosen";
+      const busy = sectionBusy === item.id;
       return (
         // Spacing is padding, not margin: a margin would be dead space the drop
         // target can't see.
-        <div key={item.id} data-idx={i} draggable
+        <div key={item.id} data-idx={i} draggable={!item.restricted}
           onDragStart={(e) => { if (e.target.closest("input,select,textarea,a,button")) { e.preventDefault(); return; } setDrag({ kind: "item", id: item.id }); }}
           onDragEnd={() => setDrag(null)} className="flex items-center gap-3 group"
           style={{ padding: "18px 4px 12px 68px", cursor: "grab", opacity: drag?.id === item.id ? 0.35 : 1 }}>
           <span className="shrink-0 flex justify-center" style={{ width: 30, color: "var(--faint)" }}><GripVertical size={15} /></span>
+
+          {/* Fold this section away. Remembered for this person only. */}
+          <button onClick={() => toggleCollapsed(item.id)}
+            title={folded ? "Show this section's cards" : "Hide this section's cards"}
+            className="tp-ib h-6 w-6 flex items-center justify-center rounded-lg shrink-0" style={{ color: "var(--text-2)" }}>
+            {folded ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+          </button>
+
           {dp && <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: dp.color }} />}
-          <h3 className="text-[13px] font-semibold whitespace-nowrap" style={{ color: dp?.color || "var(--text)" }}>{item.label}</h3>
+          <h3 className="text-[13px] font-semibold whitespace-nowrap"
+            style={{ color: item.restricted ? "var(--muted)" : (dp?.color || "var(--text)") }}>
+            {item.restricted ? "Restricted section" : item.label}
+          </h3>
           <span className="text-xs whitespace-nowrap" style={{ color: "var(--muted)" }}>{n ? `${n} task${n === 1 ? "" : "s"}` : "No tasks yet"}</span>
+
+          {/* The PIN. Locked, anyone who may see the section can ask to open
+              it; open, whoever set it can change it or take it off. */}
+          {item.lock?.on && (
+            <button onClick={() => setPinModal({
+              mode: item.locked ? "open" : "manage", flowId: flow.id, sectionId: item.id, label: item.label,
+              canManage: manages, restricted: !!item.restricted, hasLock: true,
+            })}
+              disabled={busy || (item.restricted && !manages)}
+              title={item.locked ? "Locked — enter the PIN to open it" : "Locked with a PIN"}
+              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold whitespace-nowrap"
+              style={{ border: "1px solid rgba(224,169,60,.4)", color: "#E0A93C", background: "rgba(224,169,60,.1)" }}>
+              {item.locked ? <Lock size={11} /> : <Unlock size={11} />} {item.locked ? "Locked" : "PIN set"}
+            </button>
+          )}
+
+          {chosen && !item.restricted && (
+            <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold whitespace-nowrap"
+              title="Only the chosen departments and people can see this section"
+              style={{ border: "1px solid var(--border)", color: "var(--muted)" }}>
+              <Users size={11} /> Limited
+            </span>
+          )}
           {item.alongside && laneCount > 1 && (
             <span className="rounded-full px-2 py-0.5 text-[10.5px] font-bold whitespace-nowrap"
               style={{ border: "1px solid rgba(229,62,48,.35)", color: "#F0784B", background: "rgba(229,62,48,.08)" }}>alongside</span>
           )}
           <span className="flex-1 min-w-[18px]" style={{ height: 1, background: "var(--border)" }} />
-          <button onClick={() => setSectionModal({ mode: "edit", section: { ...item } })} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg opacity-0 group-hover:opacity-100" style={{ color: "var(--text-2)" }}><Pencil size={14} /></button>
-          <button onClick={() => askRemove(item)} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg opacity-0 group-hover:opacity-100" style={{ color: "#E5536E" }}><Trash2 size={14} /></button>
+
+          {manages && !item.restricted && (
+            <>
+              <button onClick={() => setAccessModal({
+                flowId: flow.id, sectionId: item.id, label: item.label, dept: item.dept,
+                mode: item.access?.mode === "chosen" ? "chosen" : "all",
+                depts: [...(item.access?.depts || [])], people: [...(item.access?.people || [])],
+              })}
+                title="Who can see this section" className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg opacity-0 group-hover:opacity-100"
+                style={{ color: chosen ? "#E0A93C" : "var(--text-2)" }}><Users size={14} /></button>
+              {!item.lock?.on && (
+                <button onClick={() => setPinModal({ mode: "manage", flowId: flow.id, sectionId: item.id, label: item.label, canManage: true })}
+                  title="Lock this section with a PIN" className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg opacity-0 group-hover:opacity-100"
+                  style={{ color: "var(--text-2)" }}><Lock size={14} /></button>
+              )}
+            </>
+          )}
+
+          {!item.restricted && (
+            <button onClick={() => setSectionModal({ mode: "edit", section: { ...item } })} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg opacity-0 group-hover:opacity-100" style={{ color: "var(--text-2)" }}><Pencil size={14} /></button>
+          )}
+          {!item.restricted && (
+            <button onClick={() => askRemove(item)} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg opacity-0 group-hover:opacity-100" style={{ color: "#E5536E" }}><Trash2 size={14} /></button>
+          )}
         </div>
       );
   };
@@ -1410,7 +1551,51 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
     </div>
   );
 
+  /* What stands in place of a section's cards when they are not drawn. The
+     count comes from the playbook itself, so a section someone may not read
+     still shows how much work is in it. */
+  const laneStrip = (section, reason, count) => {
+    const label = count === 1 ? "1 task" : `${count} tasks`;
+    const open = () => {
+      if (reason === "folded") toggleCollapsed(section.id);
+      else if (reason === "locked") setPinModal({
+        mode: "open", flowId: flow.id, sectionId: section.id, label: section.label,
+        canManage: managesSection(section),
+      });
+    };
+    return (
+      <div onClick={reason === "restricted" ? undefined : open}
+        className="flex items-center gap-2.5 rounded-2xl px-4 py-3 text-xs font-medium"
+        style={{
+          marginLeft: 68, marginBottom: ROW_GAP,
+          border: `1px ${reason === "folded" ? "solid" : "dashed"} var(--border)`,
+          color: "var(--muted)",
+          background: reason === "restricted" ? "transparent" : "var(--col)",
+          cursor: reason === "restricted" ? "default" : "pointer",
+        }}>
+        {reason === "folded" ? <ChevronRight size={14} /> : <Lock size={14} />}
+        {reason === "restricted"
+          ? <span>{label} in this section. You do not have access to it.</span>
+          : reason === "locked"
+            ? <span>{label}, locked. Enter the PIN to open this section.</span>
+            : <span>{label} hidden. Click to show them again.</span>}
+      </div>
+    );
+  };
+
   const stepRow = (item, i) => {
+    /* A card from a section this person may not read. It keeps its place and
+       its number so the board still matches everyone else's. */
+    if (item.locked) {
+      return (
+        <div key={item.id} className="flex gap-3.5">
+          <div className="flex-1 min-w-0 rounded-2xl px-4 py-3.5 flex items-center gap-2 text-xs font-medium"
+            style={{ border: "1px dashed var(--border)", color: "var(--faint)" }}>
+            <Lock size={13} /> Hidden
+          </div>
+        </div>
+      );
+    }
     const num = stepNo[item.id];
     const st = statusById[item.status] || FALLBACK_STATUS;
     const dp = deptById[item.dept];
@@ -1670,10 +1855,17 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
           <div style={fanned
             ? { display: "flex", gap: 14, alignItems: "flex-start", overflowX: "auto" }
             : undefined}>
-            {stage.lanes.map((lane) => (
+            {stage.lanes.map((lane) => {
+              /* Three ways a section's cards are not drawn: this person folded
+                 it away, it is locked behind a PIN they have not entered, or
+                 it is not theirs to see. Only the first is their own doing. */
+              const sec = lane.section;
+              const away = sec && (sec.restricted ? "restricted" : sec.locked ? "locked" : collapsed[sec.id] ? "folded" : "");
+              return (
               <div key={lane.section?.id || `lane${lane.index}`}
                 style={fanned ? { flex: "1 1 0", minWidth: 300 } : undefined}>
                 {lane.section && sectionRow(lane.section, lane.index, stage.lanes.length)}
+                {away ? laneStrip(sec, away, lane.steps.length) : (<>
                 {zone(lane.index + 1)}
                 {rowsOf(lane.steps).map((row) => {
                   const fan = row.length > 1;
@@ -1706,8 +1898,10 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                     </Fragment>
                   );
                 })}
+                </>)}
               </div>
-            ))}
+              );
+            })}
           </div>
         );
 
@@ -1991,6 +2185,172 @@ function StepModal({ data, departments, libs, loadLibrary, statuses, people, onC
         <div className="flex justify-end gap-2 pt-1">
           <button onClick={onClose} className="tp-ib rounded-xl px-4 py-2 text-sm font-medium" style={{ color: "var(--text-2)" }}>Cancel</button>
           <button onClick={save} className="tp-pill rounded-xl px-4 py-2 text-sm font-semibold" style={{ background: ACCENT, color: ON_ACCENT }}>{data.mode === "edit" ? "Save step" : "Add step"}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/* The PIN on a section: entering it to get in, or setting and clearing it if
+   this is your department's section or you are an admin. */
+function PinModal({ data, onClose, run, busy }) {
+  const [pin, setPin] = useState("");
+  const [again, setAgain] = useState("");
+  const opening = data.mode === "open";
+  const digits = /^\d{4,12}$/.test(pin);
+
+  const submit = async () => {
+    if (opening) {
+      if (!pin) return;
+      if (await run({ action: "open", flowId: data.flowId, sectionId: data.sectionId, pin })) onClose();
+      return;
+    }
+    if (!digits || pin !== again) return;
+    if (await run({ action: "lock", flowId: data.flowId, sectionId: data.sectionId, pin })) onClose();
+  };
+
+  const clear = async () => {
+    if (await run({ action: "unlock", flowId: data.flowId, sectionId: data.sectionId })) onClose();
+  };
+
+  return (
+    <Modal title={opening ? "Locked section" : data.hasLock ? "Change the PIN" : "Lock this section"} onClose={onClose} width="max-w-sm">
+      <div className="p-5 space-y-4">
+        <p className="text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
+          {opening
+            ? <>The cards under <b style={{ color: "var(--text)" }}>{data.label}</b> are kept behind a PIN. Enter it to open the section on this screen.</>
+            : !data.canManage
+              ? <>Only an admin or the head of this section&rsquo;s department can change this PIN.</>
+              : <>A PIN of 4 to 12 digits. Everyone who can see <b style={{ color: "var(--text)" }}>{data.label}</b> will need it to open the section.</>}
+        </p>
+
+        {(opening || data.canManage) && (
+          <label className="block"><span className="text-xs font-medium" style={{ color: "var(--muted)" }}>{opening ? "PIN" : "New PIN"}</span>
+            <input autoFocus type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 12))}
+              onKeyDown={(e) => e.key === "Enter" && submit()}
+              className="mt-1 w-full rounded-lg px-3 py-2 text-sm tracking-[0.3em] outline-none" style={field} /></label>
+        )}
+
+        {!opening && data.canManage && (
+          <label className="block"><span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Again</span>
+            <input type="password" inputMode="numeric" value={again} onChange={(e) => setAgain(e.target.value.replace(/\D/g, "").slice(0, 12))}
+              onKeyDown={(e) => e.key === "Enter" && submit()}
+              className="mt-1 w-full rounded-lg px-3 py-2 text-sm tracking-[0.3em] outline-none" style={field} /></label>
+        )}
+
+        {!opening && data.canManage && pin && !digits && (
+          <p className="text-xs" style={{ color: "#E5536E" }}>The PIN must be 4 to 12 digits.</p>
+        )}
+        {!opening && data.canManage && again && pin !== again && (
+          <p className="text-xs" style={{ color: "#E5536E" }}>The two do not match.</p>
+        )}
+
+        <div className="flex items-center gap-2 pt-1">
+          {!opening && data.canManage && data.hasLock && (
+            <button onClick={clear} disabled={busy} className="tp-ib rounded-xl px-3 py-2 text-sm font-medium mr-auto" style={{ color: "#E5536E" }}>
+              Take the lock off
+            </button>
+          )}
+          <button onClick={onClose} className="tp-ib rounded-xl px-4 py-2 text-sm font-medium ml-auto" style={{ color: "var(--text-2)" }}>Cancel</button>
+          {(opening || data.canManage) && (
+            <button onClick={submit} disabled={busy || (opening ? !pin : !digits || pin !== again)}
+              className="tp-pill rounded-xl px-4 py-2 text-sm font-semibold" style={{ background: ACCENT, color: ON_ACCENT }}>
+              {opening ? "Open section" : data.hasLock ? "Change PIN" : "Lock section"}
+            </button>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/* Who can see a section. Its own department always can; this adds the others,
+   which is how a head gets at one particular section of another department. */
+function SectionAccessModal({ data, departments, people, deptById, onClose, run, busy }) {
+  const [mode, setMode] = useState(data.mode);
+  const [depts, setDepts] = useState(data.depts);
+  const [picked, setPicked] = useState(data.people);
+
+  const owner = data.dept ? deptById[data.dept] : null;
+  const toggle = (list, setList, id) =>
+    setList(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+
+  const save = async () => {
+    if (await run({ action: "access", flowId: data.flowId, sectionId: data.sectionId, mode, depts, people: picked })) onClose();
+  };
+
+  return (
+    <Modal title="Who can see this section" onClose={onClose} width="max-w-lg">
+      <div className="p-5 space-y-4">
+        <p className="text-sm leading-relaxed" style={{ color: "var(--muted)" }}>
+          Everything under <b style={{ color: "var(--text)" }}>{data.label}</b>. Anyone left out never receives these cards at all,
+          so the section shows as a locked strip with nothing in it. Admins always see everything.
+        </p>
+
+        <div className="space-y-2">
+          {[["all", "Everyone on this playbook", "The way sections work unless you change it."],
+            ["chosen", "Only the ones I choose", owner ? `${owner.name} always sees it. Add any others below.` : "Add the departments and people below."],
+          ].map(([id, title, hint]) => (
+            <label key={id} className="flex items-start gap-2.5 rounded-xl px-3 py-2.5 cursor-pointer"
+              style={{ background: "var(--col)", border: `1px solid ${mode === id ? "rgba(229,62,48,.35)" : "var(--border)"}` }}>
+              <input type="radio" name="sec-access" className="mt-0.5" checked={mode === id} onChange={() => setMode(id)} />
+              <span>
+                <span className="block text-sm font-medium" style={{ color: "var(--text)" }}>{title}</span>
+                <span className="block text-xs mt-0.5" style={{ color: "var(--muted)" }}>{hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+
+        {mode === "chosen" && (
+          <>
+            <div>
+              <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Departments</span>
+              <div className="flex flex-wrap gap-1.5 mt-1.5">
+                {departments.map((d) => {
+                  const own = d.id === data.dept;
+                  const on = own || depts.includes(d.id);
+                  return (
+                    <button key={d.id} disabled={own} onClick={() => toggle(depts, setDepts, d.id)}
+                      title={own ? "This section's own department always sees it" : ""}
+                      className="rounded-full px-3 py-1.5 text-xs font-medium"
+                      style={{
+                        border: `1px solid ${on ? d.color : "var(--border)"}`,
+                        background: on ? `${d.color}1F` : "transparent",
+                        color: on ? d.color : "var(--text-2)",
+                        opacity: own ? 0.7 : 1,
+                      }}>{d.name}{own ? " · owner" : ""}</button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>People</span>
+              <div className="rounded-xl mt-1.5 max-h-56 overflow-y-auto" style={{ border: "1px solid var(--border)" }}>
+                {people.map((p) => {
+                  const on = picked.includes(p.id);
+                  return (
+                    <button key={p.id} onClick={() => toggle(picked, setPicked, p.id)}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-sm"
+                      style={{ background: on ? "var(--col)" : "transparent", color: "var(--text)" }}>
+                      <span className="rounded-full flex items-center justify-center font-semibold shrink-0"
+                        style={{ width: 22, height: 22, fontSize: 9.5, background: p.color, color: "#fff" }}>{p.initials}</span>
+                      <span className="min-w-0 mr-auto truncate">{p.name}</span>
+                      <span className="text-xs shrink-0" style={{ color: "var(--muted)" }}>{deptById[p.department]?.name || ""}</span>
+                      {on && <Check size={15} style={{ color: "#3FA37A" }} />}
+                    </button>
+                  );
+                })}
+                {!people.length && <p className="px-3 py-3 text-sm" style={{ color: "var(--muted)" }}>No one to choose from.</p>}
+              </div>
+            </div>
+          </>
+        )}
+
+        <div className="flex justify-end gap-2 pt-1">
+          <button onClick={onClose} className="tp-ib rounded-xl px-4 py-2 text-sm font-medium" style={{ color: "var(--text-2)" }}>Cancel</button>
+          <button onClick={save} disabled={busy} className="tp-pill rounded-xl px-4 py-2 text-sm font-semibold" style={{ background: ACCENT, color: ON_ACCENT }}>Save</button>
         </div>
       </div>
     </Modal>
