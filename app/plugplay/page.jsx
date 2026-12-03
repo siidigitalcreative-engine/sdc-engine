@@ -799,7 +799,8 @@ function PlugPlayPageInner() {
       const res = await fetch("/api/plugplay/flows", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name, desc: flowModal.desc, depts: flowModal.depts, from: flowModal.from || undefined,
+          name, desc: flowModal.desc, depts: flowModal.depts, tracksSkus: !!flowModal.tracksSkus,
+          from: flowModal.from || undefined,
           fromHome: flowModal.from ? homesRef.current[flowModal.from] : undefined,
           items: flowModal.from ? undefined : flowModal.depts.map((d) => ({ kind: "section", id: newId("sec"), label: deptById[d]?.name || "Section", dept: d })),
         }),
@@ -844,7 +845,7 @@ function PlugPlayPageInner() {
     const renamed = flow.name !== name;
     const isTemplate = !!flowModal.isTemplate;
     const turned = isTemplate !== !!flow.isTemplate;
-    patchFlow(flow.id, { name, desc: flowModal.desc, depts: flowModal.depts, isTemplate },
+    patchFlow(flow.id, { name, desc: flowModal.desc, depts: flowModal.depts, isTemplate, tracksSkus: !!flowModal.tracksSkus },
       {
         verb: turned
           ? (isTemplate ? "made this playbook a template" : "stopped using this playbook as a template")
@@ -905,6 +906,8 @@ function PlugPlayPageInner() {
     return {
       flow: {
         name: flow.name,
+        // The products this playbook covers, when it covers any.
+        skus: flow.tracksSkus ? (flow.skus || []).map((x) => ({ sku: x.sku, name: x.name || "" })) : [],
         desc: flow.desc || "",
         depts: (flow.depts || []).map((d) => deptById[d]).filter(Boolean).map((d) => ({ name: d.name, color: d.color })),
         startedAt: flow.startedAt || 0,
@@ -1296,7 +1299,7 @@ function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, p
 
           <button onClick={() => setHistoryOpen(true)} title="History — who did what, and when"
             className="tp-ib rounded-xl flex items-center justify-center" style={{ height: 38, width: 38, ...field }}><Clock size={16} /></button>
-          <button onClick={() => setFlowModal({ mode: "edit", name: flow.name, desc: flow.desc, depts: [...(flow.depts || [])], isTemplate: !!flow.isTemplate })}
+          <button onClick={() => setFlowModal({ mode: "edit", name: flow.name, desc: flow.desc, depts: [...(flow.depts || [])], isTemplate: !!flow.isTemplate, tracksSkus: !!flow.tracksSkus })}
             className="tp-ib rounded-xl px-3 text-sm font-medium inline-flex items-center gap-2" style={{ height: 38, ...field }}><Pencil size={15} /> Playbook details</button>
           <button onClick={archiveFlow} title={flow.archived ? "Take out of the archive" : "Archive — keeps it, out of the way"}
             className="tp-ib rounded-xl flex items-center justify-center" style={{ height: 38, width: 38, ...field }}>{flow.archived ? <RotateCcw size={16} /> : <Archive size={16} />}</button>
@@ -1320,6 +1323,10 @@ function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, p
           {saveState === "saving" ? "Saving…" : saveState === "saved" ? "All changes saved" : saveState === "error" ? "Not saved" : ""}
         </span>
       </div>
+
+      {/* The products this playbook covers. Only for a playbook set up to
+          cover particular SKUs; a monthly refresh is about no product. */}
+      {flow.tracksSkus && <SkuStrip flow={flow} patchFlow={patchFlow} />}
     </>
   );
 }
@@ -1370,7 +1377,7 @@ function PlaybookIndex({ flows, listTab, deptById, doneStatus, openFlow, playFlo
                     title="Delete for good" className="h-6 w-6 rounded-full flex items-center justify-center" style={{ background: "rgba(229,83,110,0.13)", color: "#E5536E" }}><Trash2 size={12} /></button>
                 </>
               ) : f.isTemplate ? (
-                <button onClick={(e) => { stop(e); setFlowModal({ mode: "new", name: "", desc: f.desc || "", depts: [...(f.depts || [])], from: f.id }); }}
+                <button onClick={(e) => { stop(e); setFlowModal({ mode: "new", name: "", desc: f.desc || "", depts: [...(f.depts || [])], from: f.id, tracksSkus: !!f.tracksSkus }); }}
                   title="Start a new playbook from this template"
                   className="inline-flex items-center gap-1.5 rounded-full px-2.5 h-6 text-[11px] font-semibold"
                   style={{ background: ACCENT, color: ON_ACCENT }}><Plus size={11} /> Use</button>
@@ -1408,7 +1415,7 @@ function PlaybookIndex({ flows, listTab, deptById, doneStatus, openFlow, playFlo
       {!flows.length && <p className="col-span-full text-center text-sm py-10" style={{ color: "var(--muted)" }}>{empty}</p>}
 
       {listTab === "active" && (
-        <button onClick={() => setFlowModal({ mode: "new", name: "", desc: "", depts: [meta?.activeDept].filter(Boolean), from: "" })}
+        <button onClick={() => setFlowModal({ mode: "new", name: "", desc: "", depts: [meta?.activeDept].filter(Boolean), from: "", tracksSkus: false })}
           className="tp-card rounded-2xl p-4 flex items-center justify-center gap-2.5 text-sm font-semibold"
           style={{ minHeight: 170, background: ACCENT, color: ON_ACCENT, border: "none", boxShadow: "0 8px 26px rgba(229,62,48,.3)" }}>
           <Plus size={18} /> New playbook
@@ -2364,6 +2371,84 @@ function StepModal({ data, departments, libs, loadLibrary, statuses, people, onC
   );
 }
 
+/* The products a playbook covers.
+
+   Paste a code, or a whole column from a sheet: one per line, or separated by
+   commas or tabs. A line may carry a description after the code, which is how
+   a list pasted from the SKU master keeps its names. */
+function SkuStrip({ flow, patchFlow }) {
+  const [draft, setDraft] = useState("");
+  const [open, setOpen] = useState(false);
+  const skus = flow.skus || [];
+
+  const save = (next, verb, subject) =>
+    patchFlow(flow.id, { skus: next }, { verb, subject, kind: "edit" });
+
+  const add = () => {
+    const rows = draft.split(/[\n;]+/).map((line) => line.trim()).filter(Boolean);
+    const parsed = [];
+    for (const row of rows) {
+      // code, then whatever follows it: a tab, a comma or two spaces apart.
+      const [, code, rest] = row.match(/^([^\t,]+?)(?:\t|,|\s{2,})(.*)$/) || [null, row, ""];
+      parsed.push({ sku: code.trim(), name: (rest || "").trim() });
+    }
+    const known = new Set(skus.map((s) => s.sku.toUpperCase()));
+    const fresh = parsed.filter((s) => s.sku && !known.has(s.sku.toUpperCase()));
+    if (!fresh.length) { setDraft(""); return; }
+    save([...skus, ...fresh], fresh.length === 1 ? "added a SKU" : `added ${fresh.length} SKUs`,
+      fresh.length === 1 ? fresh[0].sku : "");
+    setDraft("");
+  };
+
+  const remove = (code) => save(skus.filter((s) => s.sku !== code), "removed a SKU", code);
+
+  return (
+    <div className="mt-3 rounded-2xl px-4 py-3" style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
+      <div className="flex items-center gap-2.5 flex-wrap">
+        <button onClick={() => setOpen(!open)} className="tp-ib inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: "var(--text-2)" }}>
+          {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />} SKUs
+          <span className="font-bold tabular-nums" style={{ color: "var(--text)" }}>{skus.length}</span>
+        </button>
+        {!open && skus.slice(0, 6).map((s) => (
+          <span key={s.sku} title={s.name || s.sku} className="rounded-full px-2.5 py-1 text-[11px] font-semibold tp-clip"
+            style={{ background: "var(--col)", color: "var(--text-2)" }}>{s.sku}</span>
+        ))}
+        {!open && skus.length > 6 && (
+          <span className="text-[11px]" style={{ color: "var(--muted)" }}>and {skus.length - 6} more</span>
+        )}
+        {!open && !skus.length && (
+          <span className="text-xs" style={{ color: "var(--muted)" }}>None yet. Open this to add them.</span>
+        )}
+      </div>
+
+      {open && (
+        <div className="mt-3 space-y-2">
+          {skus.map((s) => (
+            <div key={s.sku} className="flex items-center gap-2.5">
+              <span className="rounded-lg px-2.5 py-1 text-[11px] font-bold shrink-0 tabular-nums"
+                style={{ background: "var(--col)", color: "var(--text)" }}>{s.sku}</span>
+              <span className="text-xs min-w-0 truncate mr-auto" style={{ color: "var(--muted)" }}>{s.name}</span>
+              {s.qty ? <span className="text-[11px] shrink-0 tabular-nums" style={{ color: "var(--muted)" }}>{s.qty} pcs</span> : null}
+              <button onClick={() => remove(s.sku)} title="Remove"
+                className="tp-ib h-6 w-6 flex items-center justify-center rounded-lg shrink-0" style={{ color: "#E5536E" }}><X size={13} /></button>
+            </div>
+          ))}
+          {!skus.length && <p className="text-xs" style={{ color: "var(--muted)" }}>No SKUs on this playbook yet.</p>}
+
+          <div className="flex gap-2 pt-1">
+            <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={1}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); add(); } }}
+              placeholder="Paste SKUs, one per line. A description after a comma or a tab is kept."
+              className="flex-1 min-w-0 rounded-lg px-3 py-2 text-xs resize-y outline-none" style={field} />
+            <button onClick={add} disabled={!draft.trim()} className="tp-pill rounded-lg px-3 py-2 text-sm font-semibold shrink-0"
+              style={{ background: ACCENT, color: ON_ACCENT }}>Add</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* The public link. The token is the whole credential, so the link itself is
    only shown to whoever may hand it out, and the page behind it is read only. */
 function ShareModal({ flow, canShare, onClose, run, busy }) {
@@ -2719,6 +2804,21 @@ function FlowModal({ data, setData, departments, flows, onClose, onSave, onCopyA
             {isNew ? "A section is created for each, in the order you pick them. " : ""}The first one picked gives the playbook its colour.
           </p>
         </div>
+
+        {/* Some playbooks are about particular products, a launch above all.
+            Others are not, so the list is not forced on every one. */}
+        <label className="flex items-start gap-2.5 rounded-xl px-3 py-2.5 cursor-pointer"
+          style={{ background: "var(--col)", border: `1px solid ${data.tracksSkus ? "rgba(229,62,48,.35)" : "var(--border)"}` }}>
+          <input type="checkbox" className="mt-0.5" checked={!!data.tracksSkus}
+            onChange={(e) => setData((d) => ({ ...d, tracksSkus: e.target.checked }))} />
+          <span>
+            <span className="block text-sm font-medium" style={{ color: "var(--text)" }}>This playbook covers specific SKUs</span>
+            <span className="block text-xs mt-0.5 leading-snug" style={{ color: "var(--muted)" }}>
+              Adds a list of products at the top of the board, which also shows in the exported picture and on the public link.
+              Leave it off for a process that is not about any one product.
+            </span>
+          </span>
+        </label>
 
         {isNew && (
           <label className="block"><span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Start from</span>
