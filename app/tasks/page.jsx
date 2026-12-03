@@ -983,8 +983,12 @@ function TaskModal({ modal, members, setForm, patchForm, onClose, onSave, onAuto
     task: { title: f.title || "Untitled task", project: f.project || "", status: f.status },
     siblings: subtasks.map((x) => ({ id: x.id, title: x.title, status: x.status || (x.done ? "done" : "todo") })),
     statusNames: Object.fromEntries(statuses.map((x) => [x.id, x.name])),
-    assignees: (f.assignees || []).map((ref) => memberByRef[ref]).filter(Boolean)
+    /* Whoever is on this step, and the task's own people only when the step
+       has none of its own, so the card never names the wrong person. */
+    assignees: ((s.assignees || []).length ? s.assignees : (f.assignees || []))
+      .map((ref) => memberByRef[ref]).filter(Boolean)
       .map((m) => ({ i: m.i, name: m.name, c: m.c })),
+    assigneesAreSubtask: (s.assignees || []).length > 0,
     footer: new Date().toLocaleDateString("default", { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
   });
 
@@ -1121,8 +1125,17 @@ function TaskModal({ modal, members, setForm, patchForm, onClose, onSave, onAuto
       subtasks: (f.subtasks || []).map((s) => {
         const sid = s.status || (s.done ? "done" : "todo");
         const st = statuses.find((x) => x.id === sid) || {};
-        return { title: s.title, done: !!s.done, status: sid, statusName: st.name || "", statusColor: st.color || "#8E8A96", statusSoft: st.soft || "#ECEBEE" };
+        return {
+          title: s.title, done: !!s.done, status: sid,
+          statusName: st.name || "", statusColor: st.color || "#8E8A96", statusSoft: st.soft || "#ECEBEE",
+          // the renderer cannot look a member up, so hand it what it draws
+          assignees: (s.assignees || []).map((ref) => memberByRef[ref]).filter(Boolean)
+            .map((m) => ({ i: m.i, c: m.c, name: m.name })),
+        };
       }),
+      // every board this task is on, named rather than by id
+      departments: taskDepartments(f, department?.id)
+        .map((id) => allDepartments.find((d) => d.id === id)?.name || id),
       progress: typeof f.progress === "number" ? f.progress : null,
       statusName: (statuses.find((s) => s.id === f.status) || {}).name || "",
       statusColor: (statuses.find((s) => s.id === f.status) || {}).color || "#8E8A96",
