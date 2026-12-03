@@ -97,7 +97,7 @@ function stepHeight(step, width) {
 
   if (step.when) h += 8 + 16;                       // the target line
   if (step.subtasks?.length) h += 9 + step.subtasks.length * 22;
-  h += 10 + 26;                                     // the people row
+  if (step.people?.length) h += 10 + 26;            // the people row, only when there is one
   h += 12;                                          // bottom padding
   return h;
 }
@@ -225,19 +225,21 @@ export function buildPlaybookImage(payload = {}) {
           </div>
         ) : null}
 
-        <div style={{ display: "flex", alignItems: "center", marginTop: 10, height: 26 }}>
-          {(step.people || []).length ? (step.people || []).slice(0, 5).map((m, k) => (
-            <div key={k} style={{
-              display: "flex", alignItems: "center", justifyContent: "center",
-              width: 24, height: 24, borderRadius: 12, marginLeft: k ? -6 : 0,
-              backgroundColor: m.c || "#9A9CA6", border: "2px solid " + C.card,
-            }}>
-              <div style={{ display: "flex", fontSize: 9.5, fontWeight: 700, color: "#fff" }}>{m.i}</div>
-            </div>
-          )) : (
-            <div style={{ display: "flex", fontSize: 11.5, color: C.faint }}>Unassigned</div>
-          )}
-        </div>
+        {/* No one on the step means no row at all: an "Unassigned" label only
+            adds noise to a picture people are going to read quickly. */}
+        {(step.people || []).length ? (
+          <div style={{ display: "flex", alignItems: "center", marginTop: 10, height: 26 }}>
+            {(step.people || []).slice(0, 5).map((m, k) => (
+              <div key={k} style={{
+                display: "flex", alignItems: "center", justifyContent: "center",
+                width: 24, height: 24, borderRadius: 12, marginLeft: k ? -6 : 0,
+                backgroundColor: m.c || "#9A9CA6", border: "2px solid " + C.card,
+              }}>
+                <div style={{ display: "flex", fontSize: 9.5, fontWeight: 700, color: "#fff" }}>{m.i}</div>
+              </div>
+            ))}
+          </div>
+        ) : null}
       </div>
     );
   };
