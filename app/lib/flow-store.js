@@ -53,6 +53,10 @@ function normalizeStep(step = {}) {
     desc: multiline(step.desc, 2000),
     notes: multiline(step.notes, 4000),
     links: normalizeLinks(step.links),
+    /* Runs beside the step before it rather than after it. A run of these
+       makes one row of columns, which is how a stage fans out. Set by
+       dropping a card on the right-hand edge of another. */
+    ...(step.beside ? { beside: true } : {}),
     ...(stamp(step.doneAt) ? { doneAt: stamp(step.doneAt) } : {}),
     ...(step.templateId ? { templateId: String(step.templateId).slice(0, 60) } : {}),
     ...(step.taskId ? { taskId: String(step.taskId).slice(0, 60) } : {}),
