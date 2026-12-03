@@ -82,8 +82,12 @@ export async function POST(request) {
       depts: body.depts,
       items: reseedItems(items),
       createdBy: actor.id,
+      // Making a pattern out of an existing playbook rather than a job.
+      isTemplate: body.isTemplate === true,
     });
-    flow = appendEvent(flow, { verb: "created the playbook", kind: "run" }, actor.id);
+    flow = appendEvent(flow, {
+      verb: flow.isTemplate ? "created the template" : "created the playbook", kind: "run",
+    }, actor.id);
 
     await mutateFlows(dept, (flows) => [...flows, flow]);
     const opened = readOpenSections(request, actor);
