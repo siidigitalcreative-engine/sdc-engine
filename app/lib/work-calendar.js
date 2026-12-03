@@ -157,18 +157,77 @@ export function runAnchor(flow) {
   return flow.startedAt + (flow.pausedMs || 0) + (flow.pausedAt ? Date.now() - flow.pausedAt : 0);
 }
 
-// Steps run in order, so each one targets the moment the previous finishes.
+/* Steps run in order, so each one targets the moment the previous finishes.
+
+   A stage may fan out: sections marked "alongside" are lanes of the stage above
+   rather than stages of their own. Every lane in a stage starts at the same
+   moment, steps inside a lane still follow one another, and the stage below
+   waits for the slowest lane, not the nearest one. */
 export function scheduleItems(flow) {
   const map = {};
-  let cursor = new Date(runAnchor(flow));
+  const anchor = runAnchor(flow);
+
+  let stageStart = new Date(anchor);   // when every lane of this stage begins
+  let stageEnd = new Date(anchor);     // the latest finish seen in this stage
+  let cursor = new Date(anchor);
+  let started = false;
+
   (flow?.items || []).forEach((item) => {
+    if (item.kind === "section") {
+      if (item.alongside && started) {
+        cursor = new Date(stageStart);          // another lane of the same stage
+      } else {
+        stageStart = new Date(stageEnd);        // a new stage, once the last one is done
+        cursor = new Date(stageStart);
+        started = true;
+      }
+      return;
+    }
     if (item.kind !== "step") return;
+
     const start = intoWorkHours(cursor);
     const end = addWorkMinutes(start, minutesOfDuration(item.duration));
     map[item.id] = { start, end };
     cursor = end;
+    if (end.getTime() > stageEnd.getTime()) stageEnd = new Date(end);
   });
   return map;
+}
+
+/* The lanes of each stage, in order, as index ranges into flow.items. A stage
+   with one lane is an ordinary section; several lanes mean it fans out. Used by
+   the board and the exported picture so both draw the same shape. */
+export function stagesOf(flow) {
+  const items = flow?.items || [];
+  const stages = [];
+  let lane = null;
+
+  const close = () => { if (lane) { stages[stages.length - 1].lanes.push(lane); lane = null; } };
+
+  items.forEach((item, index) => {
+    if (item.kind === "section") {
+      close();
+      if (!item.alongside || !stages.length) stages.push({ lanes: [] });
+      lane = { section: item, index, steps: [] };
+      return;
+    }
+    if (item.kind !== "step") return;
+    if (!lane) { stages.push({ lanes: [] }); lane = { section: null, index, steps: [] }; }
+    lane.steps.push({ item, index });
+  });
+  close();
+  return stages;
+}
+
+/* How long the whole playbook takes: the last finish across every track. In one
+   column that is simply the final step. */
+export function scheduleEnd(flow, schedule) {
+  let last = null;
+  for (const item of flow?.items || []) {
+    const end = schedule?.[item.id]?.end;
+    if (end && (!last || end.getTime() > last.getTime())) last = end;
+  }
+  return last;
 }
 
 export function upcomingHolidays(count = 3) {
