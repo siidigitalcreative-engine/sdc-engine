@@ -59,16 +59,25 @@ export async function POST(request) {
       return NextResponse.json({ step: "upload", error: `Image upload failed — the app needs the "im:resource" permission (${uploadData.msg || JSON.stringify(uploadData)})` }, { status: 500 });
     }
 
-    /* A playbook has no public link, so it goes as a plain picture with the
-       name above it, which is what a group needs to know what they are seeing. */
+    /* The name above the picture, which is what a group needs to know what
+       they are looking at, and the public link under it when the playbook has
+       one, so anyone there can open the live board instead of a snapshot. */
     const title = String(body.flow?.name || "Playbook").slice(0, 120);
+    const link = typeof body.shareUrl === "string" && /^https?:\/\//i.test(body.shareUrl) ? body.shareUrl : "";
+
     const message = {
       msg_type: "post",
       content: {
         post: {
           en_us: {
             title,
-            content: [[{ tag: "img", image_key: uploadData.data.image_key }]],
+            content: [
+              [{ tag: "img", image_key: uploadData.data.image_key }],
+              ...(link ? [[
+                { tag: "text", text: "Open the playbook: " },
+                { tag: "a", text: link, href: link },
+              ]] : []),
+            ],
           },
         },
       },
