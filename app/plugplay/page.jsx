@@ -670,6 +670,12 @@ function PlugPlayPageInner() {
     if (!flow) return null;
     const sched = scheduleItems(flow);
     const person = (id) => peopleById[id];
+    /* A step written straight onto the board can be left without a description
+       of its own, but the plug it came from usually has one. Fall back to it so
+       the picture reads the same as the plug library does. */
+    const descOf = (item) => item.desc
+      || (libs[item.dept]?.templates || []).find((t) => t.id === item.templateId)?.desc
+      || "";
     return {
       flow: {
         name: flow.name,
@@ -691,7 +697,7 @@ function PlugPlayPageInner() {
               const end = sched[item.id]?.end;
               return {
                 no: k === 0 ? n : null,
-                title: item.title, desc: item.desc || "",
+                title: item.title, desc: descOf(item),
                 priority: item.priority,
                 statusName: st.name || "", statusColor: st.color || "#8E8A96", statusSoft: st.soft || "#ECEBEE",
                 done: item.status === doneStatus,
@@ -1316,6 +1322,11 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
     const st = statusById[item.status] || FALLBACK_STATUS;
     const dp = deptById[item.dept];
     const ty = (libs[item.dept]?.types || []).find((t) => t.id === item.type);
+    /* Same fallback the exported picture uses: a step with no description of
+       its own borrows the one from the plug it came from. */
+    const desc = item.desc
+      || (libs[item.dept]?.templates || []).find((t) => t.id === item.templateId)?.desc
+      || "";
     const isDone = item.status === doneStatus;
     /* The playbook's own setting decides, until someone opens or closes this
        one step, which is remembered for as long as the board is open. */
@@ -1375,7 +1386,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
 
             <div className="pl-6">
               <p className="text-[14.5px] font-semibold leading-snug" style={{ color: "var(--text)", textDecoration: isDone ? "line-through" : "none" }}>{item.title || "Untitled step"}</p>
-              {item.desc && <p className="text-xs leading-relaxed mt-1 line-clamp-2" style={{ color: "var(--muted)" }}>{item.desc}</p>}
+              {desc && <p className="text-xs leading-relaxed mt-1 line-clamp-2" style={{ color: "var(--muted)" }}>{desc}</p>}
 
               {/* Subtasks and progress share one line; a step without subtasks has neither. */}
               {item.subtasks.length > 0 && (
