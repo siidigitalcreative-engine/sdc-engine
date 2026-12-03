@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAuthenticatedMember } from "../../../lib/auth-token";
 import { activeDept, canDeleteRecord, canManageDept } from "../../../lib/access";
 import { appendEvent, createFlow, mutateFlows, readFlowsState, reseedItems, updateFlow } from "../../../lib/flow-store";
+import { protectItems, readOpenSections, redactFlows } from "../../../lib/flow-access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,16 +20,35 @@ export async function GET(request) {
     if (!actor) return json({ error: "Unauthorized." }, 401);
 
     const dept = await activeDept(request, actor);
-    const result = await readFlowsState({ dept, ifNoneMatch: request.headers.get("if-none-match") || undefined });
+
+    /* What this person sees depends on the sections they have unlocked as well
+       as on the stored copy, so the tag carries both. Entering a PIN changes
+       the second half and the browser asks again instead of redrawing the copy
+       it had before. */
+    const opened = readOpenSections(request, actor);
+    const openTag = [...opened].sort().join("|").slice(-120) || "0";
+    const sent = String(request.headers.get("if-none-match") || "");
+    const cut = sent.lastIndexOf("~");
+    const sentBase = cut > 0 ? sent.slice(0, cut) : "";
+    const sameView = cut > 0 && sent.slice(cut + 1) === openTag;
+
+    let result = await readFlowsState({ dept, ifNoneMatch: sameView ? sentBase : undefined });
+    if (result.notModified && !sameView) result = await readFlowsState({ dept });
+
+    const tag = (etag) => `${etag}~${openTag}`;
 
     if (result.notModified) {
       return new NextResponse(null, {
         status: 304,
-        headers: { ETag: result.etag, "Cache-Control": "private, no-cache, no-store, must-revalidate" },
+        headers: { ETag: tag(result.etag), "Cache-Control": "private, no-cache, no-store, must-revalidate" },
       });
     }
 
-    return json({ flows: result.state.flows, dept, canManage: canManageDept(actor, dept) }, 200, result.etag);
+    return json({
+      flows: redactFlows(result.state.flows, actor, opened),
+      dept,
+      canManage: canManageDept(actor, dept),
+    }, 200, tag(result.etag));
   } catch (error) {
     console.error("GET /api/plugplay/flows", error);
     return json({ error: `Playbooks: ${error?.message || error}` }, 500);
@@ -62,7 +82,9 @@ export async function POST(request) {
     flow = appendEvent(flow, { verb: "created the playbook", kind: "run" }, actor.id);
 
     const result = await mutateFlows(dept, (flows) => [...flows, flow]);
-    return json({ flows: result.state.flows, flow }, 201, result.etag);
+    const opened = readOpenSections(request, actor);
+    const shown = redactFlows(result.state.flows, actor, opened);
+    return json({ flows: shown, flow: shown.find((f) => f.id === flow.id) || null }, 201);
   } catch (error) {
     console.error("POST /api/plugplay/flows", error);
     return json({ error: `Creating a playbook: ${error?.message || error}` }, 500);
@@ -81,19 +103,31 @@ export async function PATCH(request) {
     if (!flowId) return json({ error: "Playbook ID is required." }, 400);
 
     const { createdBy: _ignored, history: _h, ...changes } = body.data || {};
+    const opened = readOpenSections(request, actor);
 
     let updated = null;
     const result = await mutateFlows(dept, (flows) => {
       const index = flows.findIndex((flow) => flow.id === flowId);
       if (index < 0) throw new Error("Playbook not found.");
-      updated = updateFlow(flows[index], changes);
+      /* Whoever saved this may have been shown only part of the playbook, so
+         everything they could not see is put back before it is written. Built
+         fresh each time round, since a clash makes this run again against a
+         newer copy. */
+      const safe = changes.items === undefined
+        ? changes
+        : { ...changes, items: protectItems(flows[index], changes.items, actor, opened) };
+      updated = updateFlow(flows[index], safe);
       if (body.event) updated = appendEvent(updated, body.event, actor.id);
       const next = [...flows];
       next[index] = updated;
       return next;
     });
 
-    return json({ flows: result.state.flows, flow: updated }, 200, result.etag);
+    // Sent back as this person may see it, the same as a read.
+    const shown = redactFlows(result.state.flows, actor, opened);
+    const openTag = [...opened].sort().join("|").slice(-120) || "0";
+    return json({ flows: shown, flow: shown.find((f) => f.id === flowId) || null },
+      200, `${result.etag}~${openTag}`);
   } catch (error) {
     console.error("PATCH /api/plugplay/flows", error);
     return json({ error: `Saving the playbook: ${error?.message || error}` }, 500);
@@ -120,7 +154,7 @@ export async function DELETE(request) {
     }
 
     const result = await mutateFlows(dept, (flows) => flows.filter((flow) => flow.id !== flowId));
-    return json({ flows: result.state.flows }, 200, result.etag);
+    return json({ flows: redactFlows(result.state.flows, actor, readOpenSections(request, actor)) }, 200);
   } catch (error) {
     console.error("DELETE /api/plugplay/flows", error);
     return json({ error: `Deleting the playbook: ${error?.message || error}` }, 500);
