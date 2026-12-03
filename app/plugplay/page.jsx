@@ -258,6 +258,11 @@ function PlugPlayPageInner() {
 
   const canvasRef = useRef(null);
   const flowsEtag = useRef(null);
+
+  /* A playbook is kept in the file of the department it was made in, and shows
+     up for every department named on it. Every save says which file it came
+     from so it goes back to the right one. */
+  const homesRef = useRef({});
   const pendingRef = useRef(null);   // queued save, if any
   const inflightRef = useRef(false); // a save is in the air
   const flow = useMemo(() => flows.find((f) => f.id === currentId) || null, [flows, currentId]);
@@ -297,6 +302,11 @@ function PlugPlayPageInner() {
     })();
     return () => { alive = false; };
   }, []);
+
+  // Kept beside the list so a save never has to go looking for it.
+  useEffect(() => {
+    homesRef.current = Object.fromEntries(flows.map((f) => [f.id, f.home || ""]));
+  }, [flows]);
 
   const loadLibrary = useCallback(async (dept) => {
     if (!dept) return;
@@ -378,7 +388,7 @@ function PlugPlayPageInner() {
       const res = await fetch("/api/plugplay/flows", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: job.id, data: job.data, event: job.event }),
+        body: JSON.stringify({ id: job.id, home: homesRef.current[job.id] || undefined, data: job.data, event: job.event }),
       });
       if (!res.ok) throw new Error(await readError(res, "Unable to save the playbook."));
       const body = await res.json();
@@ -459,7 +469,8 @@ function PlugPlayPageInner() {
     setErr("");
     try {
       const res = await fetch("/api/plugplay/flows/section", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, home: homesRef.current[payload.flowId] || undefined }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Unable to change this section.");
@@ -752,6 +763,7 @@ function PlugPlayPageInner() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name, desc: flowModal.desc, depts: flowModal.depts, from: flowModal.from || undefined,
+          fromHome: flowModal.from ? homesRef.current[flowModal.from] : undefined,
           items: flowModal.from ? undefined : flowModal.depts.map((d) => ({ kind: "section", id: newId("sec"), label: deptById[d]?.name || "Section", dept: d })),
         }),
       });
@@ -779,7 +791,8 @@ function PlugPlayPageInner() {
     try {
       await flush();
       const res = await fetch("/api/plugplay/flows", {
-        method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }),
+        method: "DELETE", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, home: homesRef.current[id] || undefined }),
       });
       if (!res.ok) throw new Error(await readError(res, "Unable to delete the playbook."));
       const body = await res.json();
