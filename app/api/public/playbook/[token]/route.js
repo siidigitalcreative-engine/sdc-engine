@@ -9,7 +9,9 @@ export const fetchCache = "force-no-store";
 // Open to anyone holding the link; the token is the whole credential.
 export async function GET(request, { params }) {
   try {
-    const playbook = await getPublicPlaybook(params?.token);
+    // ?view=all or ?view=screen, when the link came with a picture of one of them.
+    const view = new URL(request.url).searchParams.get("view") || "";
+    const playbook = await getPublicPlaybook(params?.token, view);
     if (!playbook) return NextResponse.json({ error: "That link is not available." }, { status: 404 });
 
     const response = NextResponse.json({ playbook });
