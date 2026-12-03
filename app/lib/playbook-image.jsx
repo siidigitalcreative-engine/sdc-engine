@@ -134,6 +134,9 @@ export function buildPlaybookImage(payload = {}) {
   let H = PAD;
   H += titleLines * 38 + 6 + 18;                    // title and the detail line
   if (flow.desc) H += linesFor(flow.desc, 13, contentW) * 19 + 14;
+  // The products this playbook covers, as a wrapped row of codes.
+  const skus = flow.skus || [];
+  if (skus.length) H += 12 + chipRows(skus.map((s) => s.sku), contentW) * (CHIP_H + CHIP_GAP) - CHIP_GAP;
   H += 10;
 
   const stageHeights = stages.map((stage) => {
@@ -387,6 +390,12 @@ export function buildPlaybookImage(payload = {}) {
       {flow.desc ? (
         <div style={{ display: "flex", fontSize: 13, color: C.text2, marginTop: 14, lineHeight: 1.45, flexShrink: 0 }}>
           {flow.desc}
+        </div>
+      ) : null}
+
+      {(flow.skus || []).length ? (
+        <div style={{ display: "flex", flexWrap: "wrap", marginTop: 12, flexShrink: 0 }}>
+          {(flow.skus || []).map((s, i) => chip(s.sku, C.text2, C.chip, `sku-${i}`))}
         </div>
       ) : null}
 
