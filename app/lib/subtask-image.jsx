@@ -30,6 +30,8 @@ export function buildSubtaskImage(payload = {}) {
   const parent = String(task.title || "").slice(0, 70);
   const note = String(sub.note || "").slice(0, 400);
   const assignees = Array.isArray(payload.assignees) ? payload.assignees.slice(0, 8) : [];
+  // Says plainly whether these people are on this step or on the task as a whole.
+  const assigneeLabel = payload.assigneesAreSubtask ? "ON THIS SUBTASK" : "ASSIGNEES";
   const doneCount = siblings.filter((s) => s.status === "done").length;
 
   const subStatus = sub.status || "todo";
@@ -143,7 +145,7 @@ export function buildSubtaskImage(payload = {}) {
 
         {assignees.length ? (
           <div style={{ display: "flex", flexDirection: "column" }}>
-            <div style={{ display: "flex", fontSize: 11, letterSpacing: 1, fontWeight: 700, color: "#A2A6B0", marginBottom: 8 }}>ASSIGNEES</div>
+            <div style={{ display: "flex", fontSize: 11, letterSpacing: 1, fontWeight: 700, color: "#A2A6B0", marginBottom: 8 }}>{assigneeLabel}</div>
             <div style={{ display: "flex", flexWrap: "wrap" }}>
               {assignees.map((a, i) => (
                 <div key={i} style={{ display: "flex", alignItems: "center", marginRight: 16, marginBottom: 6 }}>
