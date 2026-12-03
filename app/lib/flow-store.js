@@ -27,7 +27,13 @@ function normalizeSubtask(task = {}) {
     id: String(task.id || id("st")),
     title: clean(task.title, 160) || "Untitled subtask",
     done: !!task.done,
-    assignee: task.assignee ? String(task.assignee).slice(0, 40) : "",
+    /* Several people may be on one subtask. A subtask saved when it held a
+       single person keeps that person as the first of the list, so nothing
+       already written needs migrating. */
+    assignees: [...new Set([
+      ...(Array.isArray(task.assignees) ? task.assignees : []),
+      ...(task.assignee ? [task.assignee] : []),
+    ].map((x) => String(x || "").trim()).filter(Boolean))].slice(0, 20),
   };
 }
 
@@ -61,6 +67,10 @@ function normalizeSection(section = {}) {
     id: String(section.id || id("sec")),
     label: clean(section.label, 80) || "Section",
     dept: isValidDeptId(section.dept) ? String(section.dept) : "",
+    /* A lane of the stage above rather than a stage of its own. Consecutive
+       sections marked this way sit side by side and all start together; the
+       next unmarked section closes the band and waits for the slowest lane. */
+    ...(section.alongside ? { alongside: true } : {}),
   };
 }
 
