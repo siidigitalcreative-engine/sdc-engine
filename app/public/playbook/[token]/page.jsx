@@ -123,9 +123,15 @@ export default function PublicPlaybookPage() {
   const [playbook, setPlaybook] = useState(null);
   const [error, setError] = useState("");
 
+  /* A link sent beside a picture carries ?view=, so the page shows the same
+     board the picture did. Read from the address rather than through the
+     router's hook, which would need the page wrapped in a boundary. */
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/public/playbook/${encodeURIComponent(token)}`, { cache: "no-store" });
+      const asked = typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("view") : "";
+      const view = asked === "all" || asked === "screen" ? `?view=${asked}` : "";
+      const res = await fetch(`/api/public/playbook/${encodeURIComponent(token)}${view}`, { cache: "no-store" });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || "That link is not available.");
       setPlaybook(body.playbook);
