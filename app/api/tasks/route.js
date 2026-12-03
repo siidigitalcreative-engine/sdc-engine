@@ -106,7 +106,9 @@ export async function PATCH(request) {
 
     const patchScope = await viewerScope(actor, request);
     const patch = { ...(body.data || {}) };
+    // Which departments a task sits on is an admin's call, as it always was.
     if (patch.department !== undefined && !patchScope.isAdmin) delete patch.department;
+    if (patch.departments !== undefined && !patchScope.isAdmin) delete patch.departments;
 
     let updated = null;
     const result = await mutateTasks((tasks) => {
