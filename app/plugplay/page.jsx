@@ -685,13 +685,12 @@ function PlugPlayPageInner() {
             label: lane.section?.label || "",
             color: lane.section?.dept ? (deptById[lane.section.dept]?.color || "") : "",
             alongside: !!lane.section?.alongside,
-            rows: rowsOf(lane.steps).map((row) => row.map(({ item }) => {
+            rows: rowsOf(lane.steps).map((row) => { n += 1; return row.map(({ item }, k) => {
               const st = statusById[item.status] || FALLBACK_STATUS;
               const ty = (libs[item.dept]?.types || []).find((t) => t.id === item.type);
               const end = sched[item.id]?.end;
-              n += 1;
               return {
-                no: n,
+                no: k === 0 ? n : null,
                 title: item.title, desc: item.desc || "",
                 priority: item.priority,
                 statusName: st.name || "", statusColor: st.color || "#8E8A96", statusSoft: st.soft || "#ECEBEE",
@@ -705,7 +704,7 @@ function PlugPlayPageInner() {
                   people: (t.assignees || []).map(person).filter(Boolean).map((m) => ({ i: m.initials || m.i, c: m.color || m.c, name: m.name })),
                 })),
               };
-            })),
+            }); }),
           })),
           }));
         })(),
@@ -1248,8 +1247,16 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
   const stages = stagesOf(flow);
 
   // Numbers run through the whole playbook, so a step keeps its number in any shape.
+  /* Cards sharing a row are one step of the playbook, so the row carries a
+     single number and it sits on the left-hand card. */
   const stepNo = {};
-  flow.items.forEach((it) => { if (it.kind === "step") stepNo[it.id] = Object.keys(stepNo).length + 1; });
+  {
+    let n = 0;
+    stages.forEach((stage) => stage.lanes.forEach((lane) => rowsOf(lane.steps).forEach((row) => {
+      n += 1;
+      row.forEach(({ item }, k) => { stepNo[item.id] = k === 0 ? n : null; });
+    })));
+  }
 
   const sectionRow = (item, i, laneCount) => {
       const dp = item.dept ? deptById[item.dept] : null;
@@ -1339,11 +1346,15 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         )}
 
         <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
-          <span className="rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
-            style={{ height: 30, width: 30, background: isDone ? st.color : "var(--card)", color: isDone ? "#fff" : st.color, border: `2px solid ${st.color}` }}>
-            {isDone ? <Check size={14} /> : num}
-          </span>
-          {!last && <span className="flex-1" style={{ width: 2, background: "var(--grid)", minHeight: 14 }} />}
+          {num ? (
+            <>
+              <span className="rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
+                style={{ height: 30, width: 30, background: isDone ? st.color : "var(--card)", color: isDone ? "#fff" : st.color, border: `2px solid ${st.color}` }}>
+                {isDone ? <Check size={14} /> : num}
+              </span>
+              {!last && <span className="flex-1" style={{ width: 2, background: "var(--grid)", minHeight: 14 }} />}
+            </>
+          ) : null}
         </div>
 
         <div className="flex-1 min-w-0 pb-0.5">
