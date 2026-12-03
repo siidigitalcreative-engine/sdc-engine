@@ -50,6 +50,10 @@ export async function getPublicPlaybook(token, view) {
 
   const mode = view === "all" || view === "screen" ? view : (flow.share?.mode || "all");
   const closed = mode === "screen" ? new Set(flow.share.folded || []) : new Set();
+  /* Whether the sections kept to chosen people, and the ones behind a PIN, go
+     in the page as well. Set on the playbook, never by the address, so a
+     visitor can never ask for them. */
+  const open = Boolean(flow.share?.includeClosed);
 
   // Only what the cards actually refer to is looked up.
   const [departments, members, statuses] = await Promise.all([
@@ -84,8 +88,8 @@ export async function getPublicPlaybook(token, view) {
   const stages = stagesOf(flow).map((stage) => ({
     lanes: stage.lanes.map((lane) => {
       const sec = lane.section;
-      const limited = sec?.access?.mode === "chosen";
-      const locked = Boolean(sec?.lock);
+      const limited = !open && sec?.access?.mode === "chosen";
+      const locked = !open && Boolean(sec?.lock);
       const reason = limited ? "restricted" : locked ? "locked" : (sec && closed.has(sec.id)) ? "folded" : "";
 
       const rows = rowsOf(lane.steps).map((row) => {
