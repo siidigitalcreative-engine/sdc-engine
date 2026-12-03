@@ -50,6 +50,18 @@ const dOff = (n) => { const d = startOfDay(new Date()); d.setDate(d.getDate() + 
 const pad = (n) => String(n).padStart(2, "0");
 const toDateInput = (d) => d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : "";
 const fromDateInput = (s) => { if (!s) return null; const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+/* The boards a task sits on, falling back to the single department older tasks
+   carry, then to whichever department the person is in. */
+const taskDepartments = (task, fallback) => {
+  const listed = Array.isArray(task?.departments)
+    ? [...new Set(task.departments.map((d) => String(d || "").trim()).filter(Boolean))]
+    : [];
+  if (listed.length) return listed;
+  const home = String(task?.department || fallback || "").trim();
+  return home ? [home] : [];
+};
+const depName = (id, all) => all.find((d) => d.id === id)?.name || "The first";
+
 const fmtDate = (d) => d ? d.toLocaleDateString("default", { month: "short", day: "numeric" }) : "—";
 /* The day a task was made, for reference. Tasks created before this was
    recorded have no date, and show nothing rather than a guess. */
@@ -775,6 +787,66 @@ function TasksPageInner() {
 }
 
 /* ---------- bits ---------- */
+/* The people on one subtask: their initials, and a small list to change them.
+   Kept narrow so the row still fits beside the status and the date. */
+function SubtaskAssignees({ subtask, members = [], memberByRef = {}, open, onOpen, onToggle }) {
+  const on = Array.isArray(subtask.assignees) ? subtask.assignees : [];
+  const people = on.map((ref) => memberByRef[ref]).filter(Boolean);
+
+  return (
+    <span className="relative shrink-0">
+      <button type="button" onClick={onOpen}
+        title={people.length ? `On this subtask: ${people.map((m) => m.name).join(", ")}` : "Assign this subtask"}
+        className="flex items-center rounded-full"
+        style={{ padding: people.length ? "0 2px" : 0 }}>
+        {people.length ? people.slice(0, 3).map((m, i) => (
+          <span key={m.id || i}
+            className="rounded-full flex items-center justify-center font-semibold text-white"
+            style={{ height: 20, width: 20, fontSize: 9, background: m.c, marginLeft: i ? -6 : 0, border: "2px solid var(--col)" }}>
+            {m.i}
+          </span>
+        )) : (
+          <span className="flex items-center justify-center rounded-full"
+            style={{ height: 20, width: 20, border: "1px dashed var(--border)", color: "var(--faint)" }}>
+            <Plus size={11} />
+          </span>
+        )}
+        {people.length > 3 && (
+          <span className="text-[10px] font-semibold ml-1" style={{ color: "var(--muted)" }}>+{people.length - 3}</span>
+        )}
+      </button>
+
+      {open && (
+        <>
+          {/* tapping anywhere else closes it */}
+          <span role="presentation" onClick={onOpen}
+            style={{ position: "fixed", inset: 0, zIndex: 40 }} />
+          <span className="absolute left-0 rounded-xl overflow-hidden"
+            style={{ top: "calc(100% + 6px)", zIndex: 41, minWidth: 190, maxHeight: 220, overflowY: "auto",
+              background: "var(--card)", border: "1px solid var(--border)", boxShadow: "0 10px 30px rgba(0,0,0,.35)" }}>
+            {members.length ? members.map((m) => {
+              const ref = m.id || m.i;
+              const picked = on.includes(ref) || on.includes(m.i);
+              return (
+                <button key={ref} type="button" onClick={() => onToggle(on.includes(m.i) ? m.i : ref)}
+                  className="flex items-center gap-2 w-full text-left px-2.5 py-1.5"
+                  style={{ background: picked ? "var(--col)" : "transparent" }}>
+                  <span className="rounded-full flex items-center justify-center font-semibold text-white shrink-0"
+                    style={{ height: 20, width: 20, fontSize: 9, background: m.c }}>{m.i}</span>
+                  <span className="text-xs flex-1 min-w-0 truncate" style={{ color: "var(--text)" }}>{m.name}</span>
+                  {picked && <Check size={13} style={{ color: "#3FA37A" }} />}
+                </button>
+              );
+            }) : (
+              <span className="block px-2.5 py-2 text-xs" style={{ color: "var(--muted)" }}>No members to assign.</span>
+            )}
+          </span>
+        </>
+      )}
+    </span>
+  );
+}
+
 function StatCard({ icon: Icon, tint, soft, label, value, note }) {
   return (
     <div className="rounded-2xl p-4 shadow-sm" style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
@@ -881,7 +953,7 @@ function TaskModal({ modal, members, setForm, patchForm, onClose, onSave, onAuto
   const addSubtask = () => {
     const title = subDraft.trim();
     if (!title) return;
-    setForm({ subtasks: [...subtasks, { id: `st-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, title, done: false }] });
+    setForm({ subtasks: [...subtasks, { id: `st-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, title, done: false, assignees: [] }] });
     setSubDraft("");
   };
   const toggleSubtask = (id) => setForm({
@@ -894,6 +966,15 @@ function TaskModal({ modal, members, setForm, patchForm, onClose, onSave, onAuto
   });
   const setSubtaskDue = (id, due) => setForm({
     subtasks: subtasks.map((s) => (s.id === id ? { ...s, due } : s)),
+  });
+
+  // Who is on this step. A step can belong to someone other than the task's owner.
+  const toggleSubtaskAssignee = (id, ref) => setForm({
+    subtasks: subtasks.map((s) => {
+      if (s.id !== id) return s;
+      const on = Array.isArray(s.assignees) ? s.assignees : [];
+      return { ...s, assignees: on.includes(ref) ? on.filter((x) => x !== ref) : [...on, ref] };
+    }),
   });
 
   // What one subtask's PNG is built from: itself, its parent and its siblings.
@@ -944,6 +1025,7 @@ function TaskModal({ modal, members, setForm, patchForm, onClose, onSave, onAuto
   const subtasksRef = useRef(subtasks);
   subtasksRef.current = subtasks;
   const [dragSubtask, setDragSubtask] = useState(null);
+  const [openSubAssignee, setOpenSubAssignee] = useState(null);   // which subtask's people list is open
 
   const startSubtaskDrag = (event, index) => {
     event.preventDefault();
@@ -1151,17 +1233,34 @@ function TaskModal({ modal, members, setForm, patchForm, onClose, onSave, onAuto
             className="w-full rounded-lg px-3 py-2 text-sm resize-none outline-none" style={field} />
 
           {canSwitchDepartments && (
-            <Labeled label="Department">
-              <div className="relative">
-                <select value={f.department || department?.id || ""} onChange={(e) => setForm({ department: e.target.value })}
-                  className="appearance-none w-full rounded-lg pl-2.5 pr-9 py-2 text-sm outline-none"
-                  style={{ ...field, color: "var(--text)" }}>
-                  {allDepartments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                </select>
-                <ChevronDown size={16} className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: "var(--text-2)" }} />
+            <Labeled label="Departments">
+              {/* A task can sit on several boards at once. The first one picked
+                  is its home department, and cannot be the one left empty. */}
+              <div className="flex flex-wrap gap-1.5">
+                {allDepartments.map((d) => {
+                  const list = taskDepartments(f, department?.id);
+                  const on = list.includes(d.id);
+                  const only = on && list.length === 1;
+                  return (
+                    <button key={d.id} type="button" disabled={only}
+                      title={only ? "A task has to be on at least one board" : (on ? `Remove from ${d.name}` : `Also show on ${d.name}`)}
+                      onClick={() => {
+                        const next = on ? list.filter((x) => x !== d.id) : [...list, d.id];
+                        if (!next.length) return;
+                        setForm({ departments: next, department: next[0] });
+                      }}
+                      className="rounded-full pl-1.5 pr-2.5 py-1 text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-70"
+                      style={on
+                        ? { background: "#FCE3D6", color: "#C2410C", border: "1px solid transparent" }
+                        : { background: "transparent", color: "var(--muted)", border: "1px dashed var(--border)" }}>
+                      <Check size={11} style={{ opacity: on ? 1 : 0.3 }} />
+                      {d.name}
+                    </button>
+                  );
+                })}
               </div>
-              <span className="block text-[11px] mt-1" style={{ color: "var(--faint)" }}>
-                Which department's board this task appears on.
+              <span className="block text-[11px] mt-1.5" style={{ color: "var(--faint)" }}>
+                Every board this task appears on. {depName(taskDepartments(f, department?.id)[0], allDepartments)} is its home department.
               </span>
             </Labeled>
           )}
@@ -1299,6 +1398,12 @@ function TaskModal({ modal, members, setForm, patchForm, onClose, onSave, onAuto
                       {/* On a phone these drop to their own line instead of
                           squeezing the title and overflowing the row. */}
                       <div className="flex items-center gap-1.5 w-full sm:w-auto min-w-0">
+                        {/* who is on this step, which need not be who is on the task */}
+                        <SubtaskAssignees subtask={s} members={members} memberByRef={memberByRef}
+                          open={openSubAssignee === s.id}
+                          onOpen={() => setOpenSubAssignee(openSubAssignee === s.id ? null : s.id)}
+                          onToggle={(ref) => toggleSubtaskAssignee(s.id, ref)} />
+
                         <select value={st.id} onChange={(e) => setSubtaskStatus(s.id, e.target.value)}
                           className="shrink-0 rounded-full text-xs font-semibold outline-none appearance-none text-center"
                           style={{ background: st.soft, color: st.color, border: "none", padding: "3px 8px", maxWidth: 108 }}>
