@@ -141,9 +141,15 @@ export function buildTaskImage(task = {}) {
                 </div>
                 <div style={{ display: "flex", flex: 1, fontSize: 17, fontWeight: 700, color: s.done ? "#AEB1BA" : "#1F2430", textDecoration: s.done ? "line-through" : "none" }}>{String(s.title || "").slice(0, 44)}</div>
 
-                {/* who is on this step, where it is someone's in particular */}
+                {s.statusName ? (
+                  <div style={{ display: "flex", alignItems: "center", height: 30, paddingLeft: 13, paddingRight: 13, marginLeft: 12, borderRadius: 15, backgroundColor: s.statusSoft || "#ECEBEE" }}>
+                    <div style={{ display: "flex", fontSize: 17, fontWeight: 700, color: s.statusColor || "#8E8A96" }}>{s.statusName}</div>
+                  </div>
+                ) : null}
+
+                {/* who is on this step, where it is someone's in particular, read last */}
                 {Array.isArray(s.assignees) && s.assignees.length ? (
-                  <div style={{ display: "flex", alignItems: "center", marginLeft: 10 }}>
+                  <div style={{ display: "flex", alignItems: "center", marginLeft: 12 }}>
                     {s.assignees.slice(0, 4).map((a, k) => (
                       <div key={k} style={{
                         display: "flex", alignItems: "center", justifyContent: "center",
@@ -157,12 +163,6 @@ export function buildTaskImage(task = {}) {
                     {s.assignees.length > 4 ? (
                       <div style={{ display: "flex", fontSize: 12, fontWeight: 700, color: "#A2A6B0", marginLeft: 5 }}>+{s.assignees.length - 4}</div>
                     ) : null}
-                  </div>
-                ) : null}
-
-                {s.statusName ? (
-                  <div style={{ display: "flex", alignItems: "center", height: 30, paddingLeft: 13, paddingRight: 13, marginLeft: 12, borderRadius: 15, backgroundColor: s.statusSoft || "#ECEBEE" }}>
-                    <div style={{ display: "flex", fontSize: 17, fontWeight: 700, color: s.statusColor || "#8E8A96" }}>{s.statusName}</div>
                   </div>
                 ) : null}
               </div>
