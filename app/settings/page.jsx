@@ -23,6 +23,8 @@ function SettingsInner() {
   const [newName, setNewName] = useState("");
   const [members, setMembers] = useState([]);
   const [expanded, setExpanded] = useState(null);
+  const [picking, setPicking] = useState(null);     // the department whose colour is being chosen
+  const [custom, setCustom] = useState({});         // a colour picked but not applied yet
 
   const apply = (body) => {
     setDepartments(body.departments || []);
@@ -241,10 +243,12 @@ function SettingsInner() {
                 <button disabled={busy} onClick={() => { setRenaming(d.id); setDraftName(d.name); }}
                   className="rounded-full px-3 py-1.5 text-xs font-medium"
                   style={{ border: "1px solid var(--border)", color: "var(--text-2)" }}>Rename</button>
-                <button disabled={busy}
-                  onClick={() => act("PATCH", { id: d.id, color: SWATCHES[(SWATCHES.indexOf(d.color) + 1) % SWATCHES.length] })}
-                  className="rounded-full px-3 py-1.5 text-xs font-medium"
-                  style={{ border: "1px solid var(--border)", color: "var(--text-2)" }}>Color</button>
+                <button disabled={busy} onClick={() => setPicking(picking === d.id ? null : d.id)}
+                  className="rounded-full pl-2 pr-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5"
+                  style={{ border: `1px solid ${picking === d.id ? d.color : "var(--border)"}`, color: "var(--text-2)" }}>
+                  <span className="h-3.5 w-3.5 rounded-full" style={{ background: d.color, border: "1px solid rgba(255,255,255,.25)" }} />
+                  Color
+                </button>
                 <button disabled={busy} onClick={() => act("PATCH", { id: d.id, admin: !d.admin })}
                   className="rounded-full px-3 py-1.5 text-xs font-medium"
                   style={{ border: "1px solid var(--border)", color: "var(--text-2)" }}>
@@ -254,6 +258,38 @@ function SettingsInner() {
                   className="rounded-full px-3 py-1.5 text-xs font-medium"
                   style={{ border: "1px solid var(--border)", color: "#E5536E" }}>Remove</button>
               </div>
+
+              {/* The ready-made colours, and a picker for anything else. */}
+              {picking === d.id && (
+                <div className="w-full mt-1 pt-3 flex items-center gap-2 flex-wrap" style={{ borderTop: "1px solid var(--border)" }}>
+                  {SWATCHES.map((hex) => {
+                    const on = String(d.color).toLowerCase() === hex.toLowerCase();
+                    return (
+                      <button key={hex} disabled={busy} title={hex}
+                        onClick={async () => { await act("PATCH", { id: d.id, color: hex }); setPicking(null); }}
+                        className="h-7 w-7 rounded-full inline-flex items-center justify-center"
+                        style={{ background: hex, border: on ? "2px solid var(--text)" : "2px solid transparent", outline: "1px solid var(--border)" }}>
+                        {on && <span className="h-2 w-2 rounded-full" style={{ background: "#fff" }} />}
+                      </button>
+                    );
+                  })}
+                  {/* Anything else. Picked here, then applied, so dragging
+                      around the colour wheel does not save on every move. */}
+                  <label className="inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium cursor-pointer"
+                    style={{ border: "1px solid var(--border)", color: "var(--text-2)" }}>
+                    <input type="color" value={custom[d.id] || d.color}
+                      onChange={(e) => setCustom((c) => ({ ...c, [d.id]: e.target.value }))}
+                      style={{ width: 20, height: 20, padding: 0, border: "none", background: "none", cursor: "pointer" }} />
+                    Custom
+                  </label>
+                  <button disabled={busy || !custom[d.id] || custom[d.id].toLowerCase() === String(d.color).toLowerCase()}
+                    onClick={async () => { await act("PATCH", { id: d.id, color: custom[d.id] }); setPicking(null); }}
+                    className="rounded-full px-3 py-1.5 text-xs font-semibold"
+                    style={{ background: ACCENT, color: "var(--on-accent)" }}>Apply</button>
+                  <button onClick={() => setPicking(null)} className="rounded-full px-3 py-1.5 text-xs font-medium ml-auto"
+                    style={{ color: "var(--muted)" }}>Done</button>
+                </div>
+              )}
 
               {expanded === d.id && (
                 <div className="w-full mt-1 pt-3" style={{ borderTop: "1px solid var(--border)" }}>
