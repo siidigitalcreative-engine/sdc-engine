@@ -639,7 +639,10 @@ function PlugPlayPageInner() {
         depts: (flow.depts || []).map((d) => deptById[d]).filter(Boolean).map((d) => ({ name: d.name, color: d.color })),
         startedAt: flow.startedAt || 0,
         state: runState(flow),
-        stages: stagesOf(flow).map((stage) => ({
+        hideDates: !!flow.hideDates,
+        stages: (() => {
+          let n = 0;   // numbered through the playbook, the same way the board does
+          return stagesOf(flow).map((stage) => ({
           lanes: stage.lanes.map((lane) => ({
             label: lane.section?.label || "",
             color: lane.section?.dept ? (deptById[lane.section.dept]?.color || "") : "",
@@ -648,14 +651,16 @@ function PlugPlayPageInner() {
               const st = statusById[item.status] || FALLBACK_STATUS;
               const ty = (libs[item.dept]?.types || []).find((t) => t.id === item.type);
               const end = sched[item.id]?.end;
+              n += 1;
               return {
+                no: n,
                 title: item.title, desc: item.desc || "",
                 priority: item.priority,
                 statusName: st.name || "", statusColor: st.color || "#8E8A96", statusSoft: st.soft || "#ECEBEE",
                 done: item.status === doneStatus,
                 deptName: deptById[item.dept]?.name || "", typeName: ty?.name || "",
                 duration: fmtDuration(item.duration),
-                when: end ? { day: fmtDay(end), time: fmtTime(end) } : null,
+                when: end && !flow.hideDates ? { day: fmtDay(end), time: fmtTime(end) } : null,
                 people: item.assignees.map(person).filter(Boolean).map((m) => ({ i: m.initials || m.i, c: m.color || m.c, name: m.name })),
                 subtasks: (item.subtasks || []).map((t) => ({
                   title: t.title, done: !!t.done,
@@ -664,7 +669,8 @@ function PlugPlayPageInner() {
               };
             }),
           })),
-        })),
+          }));
+        })(),
       },
       stamp: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
     };
@@ -870,6 +876,18 @@ function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, p
               : { background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
             {flow.subtasksOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
             Subtasks {flow.subtasksOpen ? "open" : "collapsed"}
+          </button>
+
+          {/* Some playbooks are a checklist rather than a schedule, so the
+              projected dates can be put away entirely, here and in the export. */}
+          <button
+            onClick={() => patchFlow(flow.id, { hideDates: !flow.hideDates })}
+            title={flow.hideDates ? "Show the projected dates" : "Hide the projected dates"}
+            className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5"
+            style={flow.hideDates
+              ? { background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }
+              : { background: "var(--col)", color: "var(--text)", border: "1px solid #F0784B" }}>
+            <Clock size={14} /> Dates {flow.hideDates ? "hidden" : "shown"}
           </button>
 
           {/* The whole board as one picture, saved or sent to a Lark group. */}
@@ -1242,6 +1260,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
 
     return (
       <div key={item.id} data-idx={i} className="flex gap-3.5">
+        {!flow.hideDates && (
         <div className="shrink-0 text-right" style={{ width: 54, paddingTop: 2, lineHeight: 1.15, opacity: running ? 1 : 0.5 }}
           title={running ? "Target finish" : "Projected — play the playbook to set real dates"}>
           {target && (
@@ -1252,6 +1271,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
             </>
           )}
         </div>
+        )}
 
         <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
           <span className="rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
