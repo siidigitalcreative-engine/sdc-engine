@@ -170,11 +170,14 @@ export function redactFlow(flow, actor, opened) {
     items.push(hiding ? stubStep(item) : item);
   }
 
-  /* The public link's token is the whole credential, so only the people who
-     may hand it out are given it. Everyone else is told there is a link. */
-  const share = flow.share && (isAdmin(actor) || isHod(actor))
+  /* While the link is on, the address is already public, so anyone on the
+     playbook may have it and pass it on. While it is off, the token is a
+     credential waiting to be used, so it stays with the people who may turn
+     sharing on. */
+  const shareOn = Boolean(flow.share?.enabled);
+  const share = flow.share && (shareOn || isAdmin(actor) || isHod(actor))
     ? flow.share
-    : { enabled: Boolean(flow.share?.enabled), mode: flow.share?.mode || "all", token: "", folded: [] };
+    : { enabled: false, mode: flow.share?.mode || "all", token: "", folded: [] };
 
   return { ...flow, items, share };
 }
