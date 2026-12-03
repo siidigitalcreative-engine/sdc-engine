@@ -169,29 +169,53 @@ export function scheduleItems(flow) {
 
   let stageStart = new Date(anchor);   // when every lane of this stage begins
   let stageEnd = new Date(anchor);     // the latest finish seen in this stage
-  let cursor = new Date(anchor);
   let started = false;
+
+  // Within a lane, a run of "beside" steps is one row that starts together.
+  let rowStart = new Date(anchor);
+  let rowEnd = new Date(anchor);
+  let inRow = false;
 
   (flow?.items || []).forEach((item) => {
     if (item.kind === "section") {
       if (item.alongside && started) {
-        cursor = new Date(stageStart);          // another lane of the same stage
+        rowEnd = new Date(stageStart);            // another lane of the same stage
       } else {
-        stageStart = new Date(stageEnd);        // a new stage, once the last one is done
-        cursor = new Date(stageStart);
+        stageStart = new Date(stageEnd);          // a new stage, once the last is done
+        rowEnd = new Date(stageStart);
         started = true;
       }
+      inRow = false;
       return;
     }
     if (item.kind !== "step") return;
 
-    const start = intoWorkHours(cursor);
+    if (item.beside && inRow) {
+      // side by side with the step before it, so it starts when that one did
+    } else {
+      rowStart = new Date(rowEnd);
+      inRow = true;
+    }
+
+    const start = intoWorkHours(rowStart);
     const end = addWorkMinutes(start, minutesOfDuration(item.duration));
     map[item.id] = { start, end };
-    cursor = end;
+    if (end.getTime() > rowEnd.getTime()) rowEnd = new Date(end);
     if (end.getTime() > stageEnd.getTime()) stageEnd = new Date(end);
   });
   return map;
+}
+
+/* A lane's steps grouped into rows. One step per row is the ordinary case; a
+   row of several is a fan-out, every card in it starting together. */
+export function rowsOf(steps) {
+  const rows = [];
+  (steps || []).forEach((entry) => {
+    const item = entry.item || entry;
+    if (item.beside && rows.length) rows[rows.length - 1].push(entry);
+    else rows.push([entry]);
+  });
+  return rows;
 }
 
 /* The lanes of each stage, in order, as index ranges into flow.items. A stage
