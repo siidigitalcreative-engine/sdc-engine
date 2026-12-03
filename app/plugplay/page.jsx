@@ -218,7 +218,7 @@ function PlugPlayPageInner() {
   const [err, setErr] = useState("");
 
   const [view, setView] = useState("list");          // list | flow | templates
-  const [listTab, setListTab] = useState("active");  // active | archived | trash
+  const [listTab, setListTab] = useState("active");  // active | templates | archived | trash
   const [currentId, setCurrentId] = useState(null);
   const [paletteDept, setPaletteDept] = useState("");
   const [tplDept, setTplDept] = useState("");
@@ -783,7 +783,14 @@ function PlugPlayPageInner() {
 
   /* ----------------------------- playbook CRUD ---------------------------- */
 
-  const flowsIn = (tab) => flows.filter((f) => (tab === "trash" ? f.deleted : tab === "archived" ? f.archived && !f.deleted : !f.archived && !f.deleted));
+  /* A template is a pattern to copy, not a job in progress, so it has a list
+     of its own and stays out of the active one. */
+  const flowsIn = (tab) => flows.filter((f) => (
+    tab === "trash" ? f.deleted
+      : tab === "archived" ? f.archived && !f.deleted
+        : tab === "templates" ? f.isTemplate && !f.archived && !f.deleted
+          : !f.isTemplate && !f.archived && !f.deleted
+  ));
 
   const createFlow = async () => {
     const name = (flowModal?.name || "").trim();
@@ -807,12 +814,44 @@ function PlugPlayPageInner() {
     } catch (e) { setErr(e.message || "Unable to create the playbook."); }
   };
 
+  /* Keep this playbook as it is and put a copy in Templates. The copy is a
+     fresh pattern: every step back to the start, no run clock, no history. */
+  const copyAsTemplate = async () => {
+    if (!flow) return;
+    try {
+      const res = await fetch("/api/plugplay/flows", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: `${(flowModal?.name || flow.name).trim()} (template)`,
+          desc: flowModal?.desc ?? flow.desc,
+          depts: flowModal?.depts?.length ? flowModal.depts : (flow.depts || []),
+          from: flow.id, fromHome: homesRef.current[flow.id] || undefined,
+          isTemplate: true,
+        }),
+      });
+      if (!res.ok) throw new Error(await readError(res, "Unable to make the template."));
+      const body = await res.json();
+      setFlows(body.flows || []);
+      setFlowModal(null);
+      setListTab("templates");
+      setView("list");
+    } catch (e) { setErr(e.message || "Unable to make the template."); }
+  };
+
   const saveFlowDetails = () => {
     const name = (flowModal?.name || "").trim();
     if (!name || !flowModal.depts.length) return;
     const renamed = flow.name !== name;
-    patchFlow(flow.id, { name, desc: flowModal.desc, depts: flowModal.depts },
-      { verb: renamed ? "renamed the playbook to" : "edited the playbook details", subject: renamed ? name : "", kind: "edit" });
+    const isTemplate = !!flowModal.isTemplate;
+    const turned = isTemplate !== !!flow.isTemplate;
+    patchFlow(flow.id, { name, desc: flowModal.desc, depts: flowModal.depts, isTemplate },
+      {
+        verb: turned
+          ? (isTemplate ? "made this playbook a template" : "stopped using this playbook as a template")
+          : renamed ? "renamed the playbook to" : "edited the playbook details",
+        subject: renamed && !turned ? name : "",
+        kind: "edit",
+      });
     setFlowModal(null);
   };
 
@@ -1053,8 +1092,10 @@ function PlugPlayPageInner() {
       )}
 
       {flowModal && (
-        <FlowModal data={flowModal} setData={setFlowModal} departments={meta?.departments || []} flows={flowsIn("active")}
-          onClose={() => setFlowModal(null)} onSave={flowModal.mode === "edit" ? saveFlowDetails : createFlow} />
+        <FlowModal data={flowModal} setData={setFlowModal} departments={meta?.departments || []}
+          flows={[...flowsIn("templates"), ...flowsIn("active")]}
+          onClose={() => setFlowModal(null)} onSave={flowModal.mode === "edit" ? saveFlowDetails : createFlow}
+          onCopyAsTemplate={copyAsTemplate} />
       )}
 
       {historyOpen && flow && <HistoryModal flow={flow} peopleById={peopleById} onClose={() => setHistoryOpen(false)} />}
@@ -1098,7 +1139,7 @@ function IndexHeader({ view, setView, listTab, setListTab, flowsIn, plugAdd, can
           )
         ) : (
           <span className="ml-auto flex gap-1">
-            {[["active", "Active"], ["archived", "Archived"], ["trash", "Trash"]].map(([key, label]) => (
+            {[["active", "Active"], ["templates", "Templates"], ["archived", "Archived"], ["trash", "Trash"]].map(([key, label]) => (
               <button key={key} onClick={() => setListTab(key)} className="tp-ib rounded-xl px-3 py-1.5 text-xs"
                 style={listTab === key ? { background: "var(--col)", color: "var(--text)", fontWeight: 600 } : { color: "var(--muted)", fontWeight: 500 }}>
                 {label} <span style={{ opacity: 0.6 }}>{flowsIn(key).length}</span>
@@ -1150,10 +1191,18 @@ function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, p
           <Puzzle size={20} style={{ color: "#fff" }} />
         </span>
         <div className="mr-auto min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight" style={{ color: "var(--text)" }}>{flow.name}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2.5 flex-wrap" style={{ color: "var(--text)" }}>
+            {flow.name}
+            {flow.isTemplate && (
+              <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold"
+                style={{ background: "rgba(124,111,240,0.15)", color: "#7C6FF0" }}><BookOpen size={12} /> Template</span>
+            )}
+          </h1>
           <p className="text-sm" style={{ color: "var(--muted)" }}>
             {ds.map((d) => d.name).join(" · ")}{ds.length ? " · " : ""}{steps.length} step{steps.length === 1 ? "" : "s"}
-            {flow.startedAt ? ` · started ${fmtDay(flow.startedAt)}, ${fmtTime(new Date(flow.startedAt))}` : " · not started — dates below are projected"}
+            {flow.isTemplate ? " · a pattern to copy, not a job" : flow.startedAt
+              ? ` · started ${fmtDay(flow.startedAt)}, ${fmtTime(new Date(flow.startedAt))}`
+              : " · not started — dates below are projected"}
             {flow.pausedAt ? ` · on hold since ${fmtDay(flow.pausedAt)}` : ""}
           </p>
         </div>
@@ -1247,7 +1296,7 @@ function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, p
 
           <button onClick={() => setHistoryOpen(true)} title="History — who did what, and when"
             className="tp-ib rounded-xl flex items-center justify-center" style={{ height: 38, width: 38, ...field }}><Clock size={16} /></button>
-          <button onClick={() => setFlowModal({ mode: "edit", name: flow.name, desc: flow.desc, depts: [...(flow.depts || [])] })}
+          <button onClick={() => setFlowModal({ mode: "edit", name: flow.name, desc: flow.desc, depts: [...(flow.depts || [])], isTemplate: !!flow.isTemplate })}
             className="tp-ib rounded-xl px-3 text-sm font-medium inline-flex items-center gap-2" style={{ height: 38, ...field }}><Pencil size={15} /> Playbook details</button>
           <button onClick={archiveFlow} title={flow.archived ? "Take out of the archive" : "Archive — keeps it, out of the way"}
             className="tp-ib rounded-xl flex items-center justify-center" style={{ height: 38, width: 38, ...field }}>{flow.archived ? <RotateCcw size={16} /> : <Archive size={16} />}</button>
@@ -1278,7 +1327,11 @@ function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, p
 /* ------------------------------ playbook index ----------------------------- */
 
 function PlaybookIndex({ flows, listTab, deptById, doneStatus, openFlow, playFlow, pauseFlow, stopFlow, patchFlow, setConfirm, purgeFlow, setFlowModal, meta }) {
-  const empty = { active: "No active playbooks yet.", archived: "Nothing archived.", trash: "Trash is empty." }[listTab];
+  const empty = {
+    active: "No active playbooks yet.",
+    templates: "No templates yet. Open any playbook, go to Playbook details, and mark it as a template.",
+    archived: "Nothing archived.", trash: "Trash is empty.",
+  }[listTab];
   const stop = (e) => e.stopPropagation();
 
   return (
@@ -1296,14 +1349,18 @@ function PlaybookIndex({ flows, listTab, deptById, doneStatus, openFlow, playFlo
             <div className="flex items-center gap-2" style={{ minHeight: 24 }}>
               {state === "running" && <Chip color="#3FA37A" soft="rgba(63,163,122,0.14)"><span className="h-1.5 w-1.5 rounded-full" style={{ background: "#3FA37A" }} />{fmtElapsed(elapsedOf(f))}</Chip>}
               {state === "paused" && <Chip color="#E0A93C" soft="rgba(224,169,60,0.15)"><Pause size={10} fill="currentColor" />{fmtElapsed(elapsedOf(f))}</Chip>}
+              {f.isTemplate && !f.deleted && <Chip color="#7C6FF0" soft="rgba(124,111,240,0.15)"><BookOpen size={11} /> Template</Chip>}
               {f.archived && !f.deleted && <Chip><Archive size={11} /> Archived</Chip>}
               <span className="ml-auto text-xs" style={{ color: "var(--muted)" }}>{f.deleted ? `Trashed ${fmtDay(f.deletedAt || Date.now())}` : fmtDay(f.updatedAt)}</span>
             </div>
             <h3 className="font-semibold text-[15px] leading-snug" style={{ color: "var(--text)" }}>{f.name}</h3>
             {f.desc && <p className="text-xs leading-relaxed line-clamp-2" style={{ color: "var(--muted)" }}>{f.desc}</p>}
-            <div className="rounded-full overflow-hidden mt-auto" style={{ height: 6, background: "var(--grid)" }}>
-              <div style={{ width: `${pct}%`, height: "100%", background: "#3FA37A" }} />
-            </div>
+            {/* A template has nothing in progress to show. */}
+            {f.isTemplate ? <div className="mt-auto" /> : (
+              <div className="rounded-full overflow-hidden mt-auto" style={{ height: 6, background: "var(--grid)" }}>
+                <div style={{ width: `${pct}%`, height: "100%", background: "#3FA37A" }} />
+              </div>
+            )}
             <div className="flex items-center gap-2 text-xs" style={{ color: "var(--muted)" }}>
               {listTab === "trash" ? (
                 <>
@@ -1312,6 +1369,11 @@ function PlaybookIndex({ flows, listTab, deptById, doneStatus, openFlow, playFlo
                   <button onClick={(e) => { stop(e); setConfirm({ title: "Delete for good", body: `"${f.name}" and its history will be gone for good. This cannot be undone.`, action: "Delete for good", onConfirm: () => purgeFlow(f.id) }); }}
                     title="Delete for good" className="h-6 w-6 rounded-full flex items-center justify-center" style={{ background: "rgba(229,83,110,0.13)", color: "#E5536E" }}><Trash2 size={12} /></button>
                 </>
+              ) : f.isTemplate ? (
+                <button onClick={(e) => { stop(e); setFlowModal({ mode: "new", name: "", desc: f.desc || "", depts: [...(f.depts || [])], from: f.id }); }}
+                  title="Start a new playbook from this template"
+                  className="inline-flex items-center gap-1.5 rounded-full px-2.5 h-6 text-[11px] font-semibold"
+                  style={{ background: ACCENT, color: ON_ACCENT }}><Plus size={11} /> Use</button>
               ) : state === "idle" ? (
                 <button onClick={(e) => { stop(e); playFlow(f.id); openFlow(f.id); }} title="Play this playbook"
                   className="h-6 w-6 rounded-full flex items-center justify-center" style={{ background: ACCENT, color: ON_ACCENT }}><Play size={11} fill="currentColor" /></button>
@@ -1325,7 +1387,10 @@ function PlaybookIndex({ flows, listTab, deptById, doneStatus, openFlow, playFlo
                   <button onClick={(e) => { stop(e); stopFlow(f.id); }} title="Stop and clear the run" className="h-6 w-6 rounded-full flex items-center justify-center" style={{ background: "rgba(229,83,110,0.13)", color: "#E5536E" }}><Square size={10} fill="currentColor" /></button>
                 </>
               )}
-              <span>{done}/{steps.length} done</span><span>·</span><span>{sections} section{sections === 1 ? "" : "s"}</span>
+              {f.isTemplate
+                ? <span>{steps.length} step{steps.length === 1 ? "" : "s"}</span>
+                : <><span>{done}/{steps.length} done</span><span>·</span></>}
+              <span>{sections} section{sections === 1 ? "" : "s"}</span>
             </div>
             <div className="flex items-center gap-2 pt-3 mt-1" style={{ borderTop: "1px solid var(--border)" }}>
               <span className="text-xs" style={{ color: "var(--muted)" }}>Departments</span>
@@ -2623,7 +2688,7 @@ function SectionModal({ data, departments, onClose, onSave }) {
   );
 }
 
-function FlowModal({ data, setData, departments, flows, onClose, onSave }) {
+function FlowModal({ data, setData, departments, flows, onClose, onSave, onCopyAsTemplate }) {
   const isNew = data.mode === "new";
   // Pick order is kept: the first department picked leads.
   const toggle = (id) => setData((d) => ({ ...d, depts: d.depts.includes(id) ? d.depts.filter((x) => x !== id) : [...d.depts, id] }));
@@ -2659,8 +2724,43 @@ function FlowModal({ data, setData, departments, flows, onClose, onSave }) {
           <label className="block"><span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Start from</span>
             <select value={data.from || ""} onChange={(e) => setData((d) => ({ ...d, from: e.target.value }))} className="mt-1 w-full rounded-lg px-3 py-2 text-sm outline-none" style={field}>
               <option value="">An empty playbook</option>
-              {flows.map((f) => <option key={f.id} value={f.id}>A copy of &quot;{f.name}&quot;</option>)}
-            </select></label>
+              {flows.map((f) => (
+                <option key={f.id} value={f.id}>{f.isTemplate ? `Template: ${f.name}` : `A copy of "${f.name}"`}</option>
+              ))}
+            </select>
+            <span className="block text-xs mt-1.5 leading-relaxed" style={{ color: "var(--muted)" }}>
+              A copy starts fresh: every step back to the beginning, no completion dates and no run clock.
+            </span></label>
+        )}
+
+        {/* What makes a playbook a pattern rather than a job. Kept out of the
+            active list, and what Use copies from. */}
+        {!isNew && (
+          <label className="flex items-start gap-2.5 rounded-xl px-3 py-2.5 cursor-pointer"
+            style={{ background: "var(--col)", border: `1px solid ${data.isTemplate ? "rgba(124,111,240,.45)" : "var(--border)"}` }}>
+            <input type="checkbox" className="mt-0.5" checked={!!data.isTemplate}
+              onChange={(e) => setData((d) => ({ ...d, isTemplate: e.target.checked }))} />
+            <span>
+              <span className="block text-sm font-medium" style={{ color: "var(--text)" }}>Use this as a template</span>
+              <span className="block text-xs mt-0.5 leading-snug" style={{ color: "var(--muted)" }}>
+                This playbook itself moves to the Templates list and stops counting as work in progress.
+                Untick it to bring it back.
+              </span>
+            </span>
+          </label>
+        )}
+
+        {/* The other way round: leave this one where it is and take a pattern
+            from it. Which is what most people mean. */}
+        {!isNew && !data.isTemplate && (
+          <button onClick={onCopyAsTemplate}
+            className="tp-ib w-full rounded-xl px-3 py-2.5 text-left"
+            style={{ background: "var(--col)", border: "1px solid var(--border)" }}>
+            <span className="block text-sm font-medium" style={{ color: "var(--text)" }}>Or save a copy as a template</span>
+            <span className="block text-xs mt-0.5 leading-snug" style={{ color: "var(--muted)" }}>
+              Keeps this playbook exactly as it is and puts a fresh copy of it in Templates.
+            </span>
+          </button>
         )}
 
         <div className="flex justify-end gap-2">
