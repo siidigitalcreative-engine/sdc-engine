@@ -31,6 +31,8 @@ export function buildTaskImage(task = {}) {
   const subtasks = Array.isArray(t.subtasks) ? t.subtasks.slice(0, 20) : [];
   const subDone = subtasks.filter((s) => s.done).length;
   const assignees = Array.isArray(t.assignees) ? t.assignees.slice(0, 8) : [];
+  // Shown only when a task sits on more than one board; one is the normal case.
+  const departments = Array.isArray(t.departments) ? t.departments.slice(0, 8) : [];
   const progress = typeof t.progress === "number" ? Math.max(0, Math.min(100, t.progress)) : null;
   const overdue = !!t.due && t.status !== "done" && new Date(t.due) < new Date(new Date().toDateString());
 
@@ -45,6 +47,7 @@ export function buildTaskImage(task = {}) {
   if (descLinesArr.length) bodyH += 26 + descVisualLines * 22 + 8;
   if (tags.length) bodyH += 30 + 32;
   if (subtasks.length) bodyH += 30 + subtasks.length * 26 + 6;
+  if (departments.length > 1) bodyH += 30 + 30 + 6;
   if (assignees.length) bodyH += 30 + 46;
   bodyH += 28;                          // bottom pad
   const H = HEAD + bodyH;
@@ -137,6 +140,26 @@ export function buildTaskImage(task = {}) {
                   ) : null}
                 </div>
                 <div style={{ display: "flex", flex: 1, fontSize: 14, color: s.done ? "#AEB1BA" : "#3A3743", textDecoration: s.done ? "line-through" : "none" }}>{String(s.title || "").slice(0, 70)}</div>
+
+                {/* who is on this step, where it is someone's in particular */}
+                {Array.isArray(s.assignees) && s.assignees.length ? (
+                  <div style={{ display: "flex", alignItems: "center", marginLeft: 10 }}>
+                    {s.assignees.slice(0, 4).map((a, k) => (
+                      <div key={k} style={{
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        width: 20, height: 20, borderRadius: 10,
+                        backgroundColor: a.c || "#9A9CA6",
+                        marginLeft: k ? -6 : 0, border: "2px solid #FFFFFF",
+                      }}>
+                        <div style={{ display: "flex", fontSize: 9, fontWeight: 700, color: "#ffffff" }}>{a.i}</div>
+                      </div>
+                    ))}
+                    {s.assignees.length > 4 ? (
+                      <div style={{ display: "flex", fontSize: 10, fontWeight: 700, color: "#A2A6B0", marginLeft: 4 }}>+{s.assignees.length - 4}</div>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 {s.statusName ? (
                   <div style={{ display: "flex", alignItems: "center", height: 20, paddingLeft: 9, paddingRight: 9, marginLeft: 10, borderRadius: 10, backgroundColor: s.statusSoft || "#ECEBEE" }}>
                     <div style={{ display: "flex", fontSize: 11, fontWeight: 700, color: s.statusColor || "#8E8A96" }}>{s.statusName}</div>
@@ -144,6 +167,26 @@ export function buildTaskImage(task = {}) {
                 ) : null}
               </div>
             ))}
+          </div>
+        ) : null}
+
+        {/* the boards this task sits on, worth stating once it is more than one */}
+        {departments.length > 1 ? (
+          <div style={{ display: "flex", flexDirection: "column", marginBottom: 20 }}>
+            <div style={{ display: "flex", fontSize: 11, letterSpacing: 1, fontWeight: 700, color: "#A2A6B0", marginBottom: 8 }}>DEPARTMENTS</div>
+            <div style={{ display: "flex", flexWrap: "wrap" }}>
+              {departments.map((d, i) => (
+                <div key={i} style={{
+                  display: "flex", alignItems: "center", height: 24,
+                  paddingLeft: 10, paddingRight: 10, marginRight: 8, marginBottom: 6,
+                  borderRadius: 12, backgroundColor: i === 0 ? "#FCE3D6" : "#F0EFF3",
+                }}>
+                  <div style={{ display: "flex", fontSize: 12, fontWeight: 700, color: i === 0 ? "#C2410C" : "#6C6A75" }}>
+                    {String(d || "").slice(0, 30)}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         ) : null}
 
