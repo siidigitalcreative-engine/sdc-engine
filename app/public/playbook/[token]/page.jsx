@@ -18,7 +18,7 @@ const C = {
 };
 
 const Chip = ({ color, soft, outline, children }) => (
-  <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap"
+  <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap tp-clip"
     style={outline
       ? { border: `1px solid ${C.border}`, color: C.text2 }
       : { background: soft || C.col, color: color || C.text2 }}>
@@ -41,7 +41,7 @@ function ToolChip({ tool }) {
   const [broken, setBroken] = useState(false);
   return (
     <a href={tool.url} target="_blank" rel="noopener noreferrer"
-      className="inline-flex items-center gap-1.5 rounded-full pl-1 pr-2.5 py-1 text-xs font-medium whitespace-nowrap"
+      className="inline-flex items-center gap-1.5 rounded-full pl-1 pr-2.5 py-1 text-xs font-medium whitespace-nowrap tp-clip"
       style={{ background: C.col, color: C.text2 }}>
       {tool.icon && !broken
         ? <img src={tool.icon} alt="" width={15} height={15} onError={() => setBroken(true)} style={{ width: 15, height: 15, borderRadius: 4, display: "block" }} />
@@ -74,15 +74,15 @@ function Card({ step, subtasksOpen }) {
         )}
 
         {step.subtasks?.length > 0 && (
-          <button onClick={() => setOpen(!open)} className="flex items-center gap-2.5 w-full mt-3 text-xs" style={{ color: C.text2 }}>
-            <span className="inline-flex items-center gap-1.5 font-medium whitespace-nowrap">
+          <button onClick={() => setOpen(!open)} className="flex items-center gap-2.5 w-full min-w-0 mt-3 text-xs" style={{ color: C.text2 }}>
+            <span className="inline-flex items-center gap-1.5 font-medium whitespace-nowrap shrink-0">
               {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />} Subtasks
               <span className="font-semibold tabular-nums">{subDone}/{step.subtasks.length}</span>
             </span>
-            <span className="flex-1 rounded-full overflow-hidden" style={{ height: 6, background: C.grid }}>
+            <span className="rounded-full overflow-hidden" style={{ flex: "1 1 0", minWidth: 0, height: 6, background: C.grid }}>
               <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: step.statusColor }} />
             </span>
-            <span className="font-semibold tabular-nums" style={{ color: C.text }}>{pct}%</span>
+            <span className="font-semibold tabular-nums shrink-0" style={{ color: C.text }}>{pct}%</span>
           </button>
         )}
 
@@ -220,9 +220,9 @@ export default function PublicPlaybookPage() {
                   ) : lane.rows.map((row, ri) => {
                     const last = si === playbook.stages.length - 1 && li === stage.lanes.length - 1 && ri === lane.rows.length - 1;
                     return (
-                      <div key={ri} style={{ display: "flex", gap: ROW_GAP, alignItems: "stretch", position: "relative", marginBottom: ROW_GAP }}>
+                      <div key={ri} className="tp-fan" style={{ marginBottom: ROW_GAP }}>
                         {row.map((step, k) => (
-                          <div key={k} style={{ flex: "1 1 0", minWidth: 0, display: "flex", gap: 14 }}>
+                          <div key={k} className="tp-fan-cell" style={{ display: "flex", gap: 14 }}>
                             {step.no ? (
                               <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
                                 <span className="rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
