@@ -1,0 +1,287 @@
+import { FONT_STACK } from "./print-fonts";
+
+/* The whole playbook board as one picture: the title, its details, and every
+   stage. The plug library on the side is not part of the playbook, so it is
+   not drawn.
+
+   Satori has no CSS grid and no text wrapping control, so every box is sized
+   here and the height is worked out before anything is drawn. Margins are the
+   same on all four sides. */
+
+const PAD = 40;                 // the equal margin around everything
+const W_MIN = 920;
+const LANE_MIN = 300;           // a lane never gets narrower than this
+const LANE_GAP = 16;
+const BAND_PAD = 14;
+
+const PRI = {
+  low: { name: "Low", color: "#2E8B63", soft: "#DEF1E7" },
+  medium: { name: "Medium", color: "#B07F17", soft: "#FBF0D9" },
+  high: { name: "High", color: "#C23B55", soft: "#FBE3E8" },
+};
+
+const CHARS_PER = (px, width) => Math.max(8, Math.floor(width / (px * 0.54)));
+const linesFor = (text, px, width) => {
+  const chars = CHARS_PER(px, width);
+  return String(text || "").split("\n")
+    .reduce((n, line) => n + Math.max(1, Math.ceil((line.length || 1) / chars)), 0);
+};
+const clip = (text, px, width) => {
+  const chars = CHARS_PER(px, width);
+  const value = String(text || "");
+  return value.length > chars ? `${value.slice(0, Math.max(1, chars - 1))}…` : value;
+};
+
+/* How tall one step card is at a given lane width. Worked out the same way it
+   is drawn, so nothing is clipped and no white space is left at the bottom.
+   The chips are the part that catches people out: they wrap, and a lane narrow
+   enough makes them wrap twice. */
+const CHIP_H = 22, CHIP_GAP = 6;
+const chipWidth = (text) => String(text || "").length * 6.2 + 18;
+
+function chipRows(labels, width) {
+  let rows = 1;
+  let used = 0;
+  for (const label of labels.filter(Boolean)) {
+    const w = chipWidth(label) + CHIP_GAP;
+    if (used + w > width && used > 0) { rows += 1; used = w; } else { used += w; }
+  }
+  return rows;
+}
+
+function stepHeight(step, width) {
+  const inner = width - 28;                         // inside the card's padding
+  let h = 12;                                       // top padding
+  h += CHIP_H + 7;                                  // priority pill and its gap
+  h += linesFor(step.title, 15, inner) * 21;        // title
+  if (step.desc) h += 4 + Math.min(2, linesFor(step.desc, 12, inner)) * 17;
+
+  const chips = [step.deptName, step.typeName, step.duration, step.statusName];
+  h += 10 + chipRows(chips, inner) * (CHIP_H + CHIP_GAP) - CHIP_GAP;
+
+  if (step.when) h += 8 + 16;                       // the target line
+  if (step.subtasks?.length) h += 9 + step.subtasks.length * 22;
+  h += 10 + 26;                                     // the people row
+  h += 12;                                          // bottom padding
+  return h;
+}
+
+export function buildPlaybookImage(payload = {}) {
+  const flow = payload.flow || {};
+  const stages = Array.isArray(flow.stages) ? flow.stages : [];
+
+  // The widest stage decides the picture's width, so no lane is squeezed.
+  const widestFan = stages.reduce((n, s) => Math.max(n, s.lanes?.length || 1), 1);
+  const contentW = Math.max(
+    W_MIN - PAD * 2,
+    widestFan > 1
+      ? widestFan * LANE_MIN + (widestFan - 1) * LANE_GAP + BAND_PAD * 2
+      : 0
+  );
+  const W = contentW + PAD * 2;
+
+  const laneWidth = (count) => (count > 1
+    ? Math.floor((contentW - BAND_PAD * 2 - (count - 1) * LANE_GAP) / count)
+    : contentW);
+
+  /* ---- height ---- */
+  const titleLines = linesFor(flow.name || "Playbook", 30, contentW);
+  let H = PAD;
+  H += titleLines * 38 + 6 + 18;                    // title and the detail line
+  if (flow.desc) H += linesFor(flow.desc, 13, contentW) * 19 + 14;
+  H += 10;
+
+  const stageHeights = stages.map((stage) => {
+    const lanes = stage.lanes || [];
+    const fanned = lanes.length > 1;
+    const width = laneWidth(lanes.length);
+    const tallest = lanes.reduce((tall, lane) => {
+      let h = lane.label ? 30 : 0;
+      (lane.steps || []).forEach((step) => { h += stepHeight(step, width) + 10; });
+      return Math.max(tall, h);
+    }, 0);
+    const own = fanned ? tallest + BAND_PAD * 2 + 26 + 24 : tallest;
+    return { height: own, fanned, width, tallest };
+  });
+  stageHeights.forEach((s) => { H += s.height + 18; });
+  H += PAD - 18;
+
+  /* ---- drawing ---- */
+  const chip = (text, color, soft, key) => (
+    <div key={key} style={{
+      display: "flex", alignItems: "center", height: 22, paddingLeft: 9, paddingRight: 9,
+      marginRight: 6, borderRadius: 11, backgroundColor: soft,
+    }}>
+      <div style={{ display: "flex", fontSize: 11, fontWeight: 700, color }}>{text}</div>
+    </div>
+  );
+
+  const stepCard = (step, width, key) => {
+    const pri = PRI[step.priority] || PRI.medium;
+    const inner = width - 28;
+    return (
+      <div key={key} style={{
+        display: "flex", flexDirection: "column", width, marginBottom: 10, flexShrink: 0,
+        border: "1px solid #E4E2E8", borderRadius: 14, backgroundColor: "#FFFFFF",
+        paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 12,
+      }}>
+        <div style={{ display: "flex" }}>{chip(pri.name, pri.color, pri.soft, "p")}</div>
+
+        <div style={{
+          display: "flex", fontSize: 15, fontWeight: 700, marginTop: 7, lineHeight: 1.35,
+          color: step.done ? "#A7A4AE" : "#1F2430",
+          textDecoration: step.done ? "line-through" : "none",
+        }}>{step.title || "Untitled step"}</div>
+
+        {step.desc ? (
+          <div style={{ display: "flex", fontSize: 12, color: "#8A8693", marginTop: 4, lineHeight: 1.4 }}>
+            {clip(step.desc, 12, inner * 2)}
+          </div>
+        ) : null}
+
+        <div style={{ display: "flex", flexWrap: "wrap", marginTop: 10 }}>
+          {step.deptName ? chip(clip(step.deptName, 11, inner * 0.5), "#C2410C", "#FCE3D6", "d") : null}
+          {step.typeName ? chip(step.typeName, "#6C6A75", "#F1F0F4", "t") : null}
+          {step.duration ? chip(step.duration, "#6C6A75", "#F1F0F4", "u") : null}
+          {step.statusName ? chip(step.statusName, step.statusColor || "#8E8A96", step.statusSoft || "#ECEBEE", "s") : null}
+        </div>
+
+        {step.when ? (
+          <div style={{ display: "flex", fontSize: 11.5, color: "#8A8693", marginTop: 8 }}>
+            Target {step.when.day}, {step.when.time}
+          </div>
+        ) : null}
+
+        {step.subtasks?.length ? (
+          <div style={{ display: "flex", flexDirection: "column", marginTop: 9 }}>
+            {step.subtasks.map((sub, si) => (
+              <div key={si} style={{ display: "flex", alignItems: "center", height: 22 }}>
+                <div style={{
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  width: 13, height: 13, borderRadius: 4, marginRight: 8,
+                  backgroundColor: sub.done ? "#3FA37A" : "#FFFFFF",
+                  border: sub.done ? "1px solid #3FA37A" : "1.5px solid #CFCDD5",
+                }}>
+                  {sub.done ? (
+                    <svg width="9" height="9" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                  ) : null}
+                </div>
+                <div style={{
+                  display: "flex", flex: 1, fontSize: 12, color: sub.done ? "#A7A4AE" : "#4A4753",
+                  textDecoration: sub.done ? "line-through" : "none",
+                }}>{clip(sub.title, 12, inner - 70)}</div>
+                {(sub.people || []).slice(0, 3).map((m, k) => (
+                  <div key={k} style={{
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    width: 17, height: 17, borderRadius: 9, marginLeft: k ? -5 : 0,
+                    backgroundColor: m.c || "#9A9CA6", border: "1.5px solid #FFFFFF",
+                  }}>
+                    <div style={{ display: "flex", fontSize: 8, fontWeight: 700, color: "#fff" }}>{m.i}</div>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        <div style={{ display: "flex", alignItems: "center", marginTop: 10, height: 26 }}>
+          {(step.people || []).length ? (step.people || []).slice(0, 5).map((m, k) => (
+            <div key={k} style={{
+              display: "flex", alignItems: "center", justifyContent: "center",
+              width: 24, height: 24, borderRadius: 12, marginLeft: k ? -6 : 0,
+              backgroundColor: m.c || "#9A9CA6", border: "2px solid #FFFFFF",
+            }}>
+              <div style={{ display: "flex", fontSize: 9.5, fontWeight: 700, color: "#fff" }}>{m.i}</div>
+            </div>
+          )) : (
+            <div style={{ display: "flex", fontSize: 11.5, color: "#A7A4AE" }}>Unassigned</div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const laneBlock = (lane, width, key) => (
+    <div key={key} style={{ display: "flex", flexDirection: "column", width, flexShrink: 0 }}>
+      {lane.label ? (
+        <div style={{ display: "flex", alignItems: "center", height: 30 }}>
+          {lane.color ? (
+            <div style={{ display: "flex", width: 9, height: 9, borderRadius: 5, backgroundColor: lane.color, marginRight: 8 }} />
+          ) : null}
+          <div style={{ display: "flex", fontSize: 13, fontWeight: 700, color: lane.color || "#1F2430" }}>
+            {clip(lane.label, 13, width - 30)}
+          </div>
+        </div>
+      ) : null}
+      {(lane.steps || []).map((step, si) => stepCard(step, width, si))}
+    </div>
+  );
+
+  const element = (
+    <div style={{
+      width: W, minHeight: H, display: "flex", flexDirection: "column",
+      backgroundColor: "#FFFFFF", fontFamily: FONT_STACK,
+      paddingLeft: PAD, paddingRight: PAD, paddingTop: PAD, paddingBottom: PAD,
+    }}>
+      <div style={{ display: "flex", fontSize: 30, fontWeight: 700, color: "#1F2430", lineHeight: 1.25, flexShrink: 0 }}>
+        {flow.name || "Playbook"}
+      </div>
+      <div style={{ display: "flex", fontSize: 13, color: "#8A8693", marginTop: 6, flexShrink: 0 }}>
+        {[
+          (flow.depts || []).map((d) => d.name).join(" · "),
+          `${stages.reduce((n, s) => n + (s.lanes || []).reduce((m, l) => m + (l.steps || []).length, 0), 0)} steps`,
+          flow.state === "running" ? "running" : flow.state === "paused" ? "on hold" : "not started — dates are projected",
+          payload.stamp ? `as of ${payload.stamp}` : "",
+        ].filter(Boolean).join(" · ")}
+      </div>
+
+      {flow.desc ? (
+        <div style={{ display: "flex", fontSize: 13, color: "#4A4753", marginTop: 14, lineHeight: 1.45, flexShrink: 0 }}>
+          {flow.desc}
+        </div>
+      ) : null}
+
+      <div style={{ display: "flex", flexDirection: "column", marginTop: 10, flexShrink: 0 }}>
+        {stages.map((stage, si) => {
+          const lanes = stage.lanes || [];
+          const fanned = lanes.length > 1;
+          const width = laneWidth(lanes.length);
+
+          const row = (
+            <div style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}>
+              {lanes.map((lane, li) => (
+                <div key={li} style={{ display: "flex", flexShrink: 0, marginRight: li === lanes.length - 1 ? 0 : LANE_GAP }}>
+                  {laneBlock(lane, width, li)}
+                </div>
+              ))}
+            </div>
+          );
+
+          if (!fanned) {
+            return <div key={si} style={{ display: "flex", flexDirection: "column", marginBottom: 18, flexShrink: 0 }}>{row}</div>;
+          }
+
+          return (
+            <div key={si} style={{ display: "flex", flexDirection: "column", marginBottom: 18, flexShrink: 0 }}>
+              <div style={{
+                display: "flex", flexDirection: "column", flexShrink: 0,
+                border: "1px dashed #F0B8A8", borderRadius: 18, backgroundColor: "#FDF6F3",
+                padding: BAND_PAD,
+              }}>
+                <div style={{ display: "flex", fontSize: 11, fontWeight: 700, letterSpacing: 1, color: "#C2410C", marginBottom: 12 }}>
+                  {`${lanes.length} AT THE SAME TIME`}
+                </div>
+                {row}
+              </div>
+              <div style={{ display: "flex", fontSize: 11.5, color: "#A7A4AE", marginTop: 8 }}>
+                the next step waits for the slowest lane
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  return { element, width: W, height: H };
+}
