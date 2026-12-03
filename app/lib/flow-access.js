@@ -3,6 +3,7 @@ import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { isAdmin, isHod } from "./access";
+import { readFlowsEverywhere } from "./flow-store";
 
 /* Who sees which part of a playbook.
 
@@ -31,6 +32,31 @@ export function canManageSection(actor, section, flowDept) {
   if (!isHod(actor)) return false;
   const owner = String(section?.dept || "") || String(flowDept || "");
   return Boolean(owner) && deptOf(actor) === owner;
+}
+
+/* The playbooks of one department: the ones made there, and the ones made
+   elsewhere that name it among the departments involved. Each carries the
+   department whose file holds it, so a save from any of them goes back to the
+   right place, and one combined tag for the browser's cache. */
+export async function flowsInvolving(dept) {
+  const everywhere = await readFlowsEverywhere();
+  const flows = [];
+  for (const home of everywhere) {
+    for (const flow of home.flows) {
+      if (home.dept === dept || (flow.depts || []).includes(dept)) flows.push({ ...flow, home: home.dept });
+    }
+  }
+  return { flows, etag: everywhere.map((h) => h.etag).join(".") };
+}
+
+/* A playbook belongs to the department it was made in and to every department
+   named on it, so anyone in one of those may open it and save their part of
+   it. An admin may open any of them. */
+export function canTouchFlow(actor, flow, home) {
+  if (isAdmin(actor)) return true;
+  const mine = deptOf(actor);
+  if (!mine) return false;
+  return home === mine || (flow?.depts || []).includes(mine);
 }
 
 export function canSeeSection(actor, section) {
