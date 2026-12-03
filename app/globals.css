@@ -94,3 +94,21 @@ select:not(.appearance-none) {
 .lk-tools { opacity: 0; transition: opacity .12s; }
 *:hover > .lk-tools, .lk-tools:focus-within { opacity: 1; }
 @media (hover: none) { .lk-tools { opacity: 1; } }
+
+/* A playbook row that fans out into columns.
+
+   Side by side there is room for both cards; on a phone there is not, and
+   squeezing them left the chips and the subtask line hanging out over the
+   card edges. Under 760px the row stacks instead, and the cards after the
+   first keep the width of the numbered rail so they still line up under it. */
+.tp-fan { display: flex; gap: 18px; align-items: stretch; position: relative; }
+.tp-fan > .tp-fan-cell { flex: 1 1 0; min-width: 0; }
+
+@media (max-width: 760px) {
+  .tp-fan { flex-direction: column; gap: 12px; }
+  .tp-fan > .tp-fan-cell + .tp-fan-cell { padding-left: 44px; }
+}
+
+/* Nothing inside a card may push past its edge. Chips and labels that must
+   not break mid-word shorten instead, which is what a narrow card needs. */
+.tp-clip { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
