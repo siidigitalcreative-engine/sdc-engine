@@ -8,6 +8,7 @@ import {
   Link2, Clock, Check, AlertCircle, Puzzle, Play, Pause, Square, Archive, RotateCcw,
   BookOpen, Minus, Settings, Lock, Image as ImageIcon, Send } from "lucide-react";
 import { rowsOf, scheduleItems, stagesOf, upcomingHolidays } from "../lib/work-calendar";
+import { normalizeTools, toolIcon, toolNameFrom, withScheme } from "../lib/tool-links";
 import { useLarkSend } from "../LarkSend";
 
 const ACCENT = "linear-gradient(135deg,#FFAA62 0%,#E53E30 100%)";
@@ -85,6 +86,79 @@ function Chip({ color, soft, outline, children, title }) {
     <span title={title} className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap" style={style}>
       {children}
     </span>
+  );
+}
+
+/* A tool the step is done in: the site's own icon and its name, opening the
+   site when clicked. A site with no icon falls back to its first letter rather
+   than leaving a gap. */
+function ToolChip({ tool, size = 15 }) {
+  const [broken, setBroken] = useState(false);
+  const icon = toolIcon(tool.url, 64);
+  return (
+    <a href={tool.url} target="_blank" rel="noopener noreferrer" title={tool.url}
+      onClick={(e) => e.stopPropagation()}
+      className="inline-flex items-center gap-1.5 rounded-full pl-1 pr-2.5 py-1 text-xs font-medium whitespace-nowrap"
+      style={{ background: "var(--col)", color: "var(--text-2)" }}>
+      {icon && !broken ? (
+        <img src={icon} alt="" width={size} height={size} onError={() => setBroken(true)}
+          style={{ width: size, height: size, borderRadius: 4, display: "block" }} />
+      ) : (
+        <span className="flex items-center justify-center rounded font-bold"
+          style={{ width: size, height: size, fontSize: size * 0.6, background: "var(--grid)", color: "var(--muted)" }}>
+          {(tool.name || "?").charAt(0).toUpperCase()}
+        </span>
+      )}
+      {tool.name}
+    </a>
+  );
+}
+
+/* Add a tool by pasting its address. The name fills itself in from the site
+   and stays editable, since an address is not always what people call it. */
+/* `live` off means the name and address commit when the field is left rather
+   than on every keystroke, which is what the Plugs page needs: a change there
+   saves the whole library. */
+function ToolsEditor({ tools, onChange, disabled, compact, live = true }) {
+  const [draft, setDraft] = useState("");
+  const list = tools || [];
+
+  const add = () => {
+    const url = withScheme(draft);
+    if (!url) return;
+    onChange(normalizeTools([...list, { url, name: toolNameFrom(url) }]));
+    setDraft("");
+  };
+  const setAt = (i, patch) => onChange(list.map((t, k) => (k === i ? { ...t, ...patch } : t)));
+
+  return (
+    <div className={compact ? "space-y-1.5" : "space-y-2"}>
+      {list.map((tool, i) => (
+        <div key={`${tool.url}-${i}`} className="flex items-center gap-2">
+          <ToolChip tool={tool} />
+          <input {...(live ? { value: tool.name, onChange: (e) => setAt(i, { name: e.target.value }) }
+            : { defaultValue: tool.name, onBlur: (e) => setAt(i, { name: e.target.value }) })}
+            disabled={disabled} placeholder="Name" className="w-28 rounded-lg px-2.5 py-1.5 text-xs outline-none" style={field} />
+          <input {...(live ? { value: tool.url, onChange: (e) => setAt(i, { url: e.target.value }) } : { defaultValue: tool.url })}
+            onBlur={(e) => setAt(i, { url: withScheme(e.target.value) })}
+            disabled={disabled} placeholder="https://" className="flex-1 min-w-0 rounded-lg px-2.5 py-1.5 text-xs outline-none" style={field} />
+          {!disabled && (
+            <button type="button" onClick={() => onChange(list.filter((_, k) => k !== i))}
+              className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg shrink-0" style={{ color: "#E5536E" }}><X size={14} /></button>
+          )}
+        </div>
+      ))}
+      {!disabled && (
+        <div className="flex gap-2">
+          <input value={draft} onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
+            onPaste={(e) => { const text = e.clipboardData.getData("text"); if (text) { e.preventDefault(); setDraft(text.trim()); } }}
+            placeholder="Paste a tool link — canva.com, capcut.com"
+            className="flex-1 min-w-0 rounded-lg px-3 py-1.5 text-xs outline-none" style={field} />
+          <button type="button" onClick={add} className="tp-ib rounded-lg px-3 py-1.5 text-xs font-medium shrink-0" style={field}>Add</button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -371,12 +445,13 @@ function PlugPlayPageInner() {
   const blankStep = (dept) => ({
     kind: "step", id: newId("step"), title: "", dept: dept || meta?.activeDept || "", type: "",
     status: firstStatus, priority: "medium", duration: { value: 1, unit: "d", max: 0 },
-    assignees: [], subtasks: [], desc: "", notes: "", links: [],
+    assignees: [], subtasks: [], desc: "", notes: "", links: [], tools: [],
   });
   const stepFromPlug = (tpl, dept) => ({
     ...blankStep(dept), title: tpl.title, type: tpl.type || "", priority: tpl.priority || "medium",
     duration: { ...tpl.duration }, desc: tpl.desc || "", notes: tpl.notes || "",
-    links: (tpl.links || []).map((l) => ({ ...l })), templateId: tpl.id,
+    links: (tpl.links || []).map((l) => ({ ...l })),
+    tools: (tpl.tools || []).map((t) => ({ ...t })), templateId: tpl.id,
   });
 
   const insertItem = (item, index, event) =>
@@ -593,7 +668,7 @@ function PlugPlayPageInner() {
   const plugSet = (id, patch) => saveLibrary(tplDept, lib.types, lib.templates.map((t) => (t.id === id ? { ...t, ...patch } : t)));
   const plugAdd = () => saveLibrary(tplDept, lib.types, [...lib.templates, {
     id: newId("tpl"), title: "New plug", type: tplFilter && tplFilter !== "__none" ? tplFilter : lib.types[0]?.id || "",
-    priority: "medium", duration: { value: 1, unit: "d", max: 0 }, desc: "", notes: "", links: [],
+    priority: "medium", duration: { value: 1, unit: "d", max: 0 }, desc: "", notes: "", links: [], tools: [],
   }]);
   const plugDelete = (id) => saveLibrary(tplDept, lib.types, lib.templates.filter((t) => t.id !== id));
   const typeAdd = () => {
@@ -676,6 +751,12 @@ function PlugPlayPageInner() {
     const descOf = (item) => item.desc
       || (libs[item.dept]?.templates || []).find((t) => t.id === item.templateId)?.desc
       || "";
+    /* Same idea for the tools: the step's own, or the plug's if it has none.
+       The icon goes as an address here; the route fetches it and draws it. */
+    const toolsOf = (item) => (item.tools?.length
+      ? item.tools
+      : (libs[item.dept]?.templates || []).find((t) => t.id === item.templateId)?.tools || []
+    ).map((t) => ({ name: t.name, icon: toolIcon(t.url, 64) }));
     return {
       flow: {
         name: flow.name,
@@ -697,7 +778,7 @@ function PlugPlayPageInner() {
               const end = sched[item.id]?.end;
               return {
                 no: k === 0 ? n : null,
-                title: item.title, desc: descOf(item),
+                title: item.title, desc: descOf(item), tools: toolsOf(item),
                 priority: item.priority,
                 statusName: st.name || "", statusColor: st.color || "#8E8A96", statusSoft: st.soft || "#ECEBEE",
                 done: item.status === doneStatus,
@@ -1160,6 +1241,12 @@ function PlugsPage({ meta, tplDept, setTplDept, lib, tplFilter, setTplFilter, ty
               className="w-full rounded-lg px-3 py-1.5 text-sm font-semibold outline-none" style={field} />
             <input defaultValue={t.desc} disabled={!lib.canEdit} onBlur={(e) => plugSet(t.id, { desc: e.target.value })} placeholder="Short description shown on the card"
               className="w-full rounded-lg px-3 py-1.5 text-xs outline-none mt-1.5" style={field} />
+            {/* The tools this plug's work is normally done in. Every step
+                dragged from it starts with them, and can change its own. */}
+            <div className="mt-1.5">
+              <ToolsEditor compact live={false} tools={t.tools || []} disabled={!lib.canEdit}
+                onChange={(tools) => plugSet(t.id, { tools })} />
+            </div>
           </div>
           <select value={t.type || ""} disabled={!lib.canEdit} onChange={(e) => plugSet(t.id, { type: e.target.value })} className="rounded-lg px-3 py-2 text-sm outline-none" style={field}>
             <option value="">No type</option>
@@ -1324,9 +1411,10 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
     const ty = (libs[item.dept]?.types || []).find((t) => t.id === item.type);
     /* Same fallback the exported picture uses: a step with no description of
        its own borrows the one from the plug it came from. */
-    const desc = item.desc
-      || (libs[item.dept]?.templates || []).find((t) => t.id === item.templateId)?.desc
-      || "";
+    const plug = (libs[item.dept]?.templates || []).find((t) => t.id === item.templateId);
+    const desc = item.desc || plug?.desc || "";
+    // Optional. A step with none of its own shows the plug's, the way the description does.
+    const tools = item.tools?.length ? item.tools : (plug?.tools || []);
     const isDone = item.status === doneStatus;
     /* The playbook's own setting decides, until someone opens or closes this
        one step, which is remembered for as long as the board is open. */
@@ -1387,6 +1475,12 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
             <div className="pl-6">
               <p className="text-[14.5px] font-semibold leading-snug" style={{ color: "var(--text)", textDecoration: isDone ? "line-through" : "none" }}>{item.title || "Untitled step"}</p>
               {desc && <p className="text-xs leading-relaxed mt-1 line-clamp-2" style={{ color: "var(--muted)" }}>{desc}</p>}
+
+              {tools.length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap mt-2">
+                  {tools.map((t, ti) => <ToolChip key={ti} tool={t} />)}
+                </div>
+              )}
 
               {/* Subtasks and progress share one line; a step without subtasks has neither. */}
               {item.subtasks.length > 0 && (
@@ -1702,6 +1796,7 @@ function PlugLibrary({ meta, paletteDept, setPaletteDept, libs, query, setQuery,
                 {ty && <Chip outline>{ty.name}</Chip>}
                 <Chip color={PRI[tpl.priority].color} soft={PRI[tpl.priority].soft}>{PRI[tpl.priority].name}</Chip>
                 <Chip><Clock size={11} /> {fmtDuration(tpl.duration)}</Chip>
+                {(tpl.tools || []).map((t, ti) => <ToolChip key={ti} tool={t} />)}
               </div>
             </div>
           );
@@ -1718,6 +1813,7 @@ function StepModal({ data, departments, libs, loadLibrary, statuses, people, onC
   const [step, setStep] = useState(() => ({
     ...data.step,
     links: (data.step.links || []).map((l) => ({ ...l })),
+    tools: (data.step.tools || []).map((t) => ({ ...t })),
     subtasks: (data.step.subtasks || []).map((t) => ({ ...t })),
   }));
   const set = (patch) => setStep((s) => ({ ...s, ...patch }));
@@ -1740,8 +1836,10 @@ function StepModal({ data, departments, libs, loadLibrary, statuses, people, onC
     if ((was.assignees || []).join() !== (step.assignees || []).join()) changed.push("assignees");
     if (was.desc !== step.desc || was.notes !== step.notes) changed.push("details");
     if ((was.links || []).length !== step.links.filter((l) => (l.url || "").trim()).length) changed.push("links");
+    if ((was.tools || []).map((t) => t.url).join() !== normalizeTools(step.tools).map((t) => t.url).join()) changed.push("tools");
     if ((was.subtasks || []).length !== step.subtasks.filter((t) => (t.title || "").trim()).length) changed.push("subtasks");
-    onSave({ ...step, title, links: step.links.filter((l) => (l.url || "").trim()), subtasks: step.subtasks.filter((t) => (t.title || "").trim()) }, changed);
+    onSave({ ...step, title, links: step.links.filter((l) => (l.url || "").trim()),
+      tools: normalizeTools(step.tools), subtasks: step.subtasks.filter((t) => (t.title || "").trim()) }, changed);
   };
 
   return (
@@ -1843,6 +1941,15 @@ function StepModal({ data, departments, libs, loadLibrary, statuses, people, onC
         <label className="block"><span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Notes</span>
           <textarea value={step.notes} onChange={(e) => set({ notes: e.target.value })} rows={2} placeholder="Specs, reminders, anything the owner needs"
             className="mt-1 w-full rounded-lg px-3 py-2 text-sm resize-none outline-none" style={field} /></label>
+
+        {/* Optional. Paste the address of each tool the step is done in and
+            the site's own icon shows, on the card and in the export. */}
+        <div>
+          <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Tools used <span style={{ opacity: 0.7 }}>· optional</span></span>
+          <div className="mt-1.5">
+            <ToolsEditor tools={step.tools} onChange={(tools) => set({ tools })} />
+          </div>
+        </div>
 
         <div>
           <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Links</span>
