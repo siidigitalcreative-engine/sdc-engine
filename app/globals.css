@@ -110,5 +110,7 @@ select:not(.appearance-none) {
 }
 
 /* Nothing inside a card may push past its edge. Chips and labels that must
-   not break mid-word shorten instead, which is what a narrow card needs. */
+   not break mid-word shorten instead, which is what a narrow card needs.
+   Note the min-width here outranks a min-w-[...] utility, since this rule
+   comes after them: on anything that needs a minimum width, use `truncate`. */
 .tp-clip { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
