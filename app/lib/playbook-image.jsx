@@ -15,6 +15,13 @@ const LANE_GAP = 16;
 const BAND_PAD = 14;
 const RAIL = 38;                // the numbered circle and the line under it
 const DOT = 26;
+const ROW_GAP = 12;
+
+/* What one card gets when several share a row. Each still carries its own
+   numbered rail, so that comes out of the width too. */
+const rowCardWidth = (laneWidth, count) => (count > 1
+  ? Math.floor((laneWidth + RAIL - (count - 1) * ROW_GAP) / count) - RAIL
+  : laneWidth);
 
 /* The board is dark on screen, so the picture is too: a light export of a dark
    board looks like a different product. */
@@ -127,7 +134,11 @@ export function buildPlaybookImage(payload = {}) {
     const width = laneWidth(lanes.length);
     const tallest = lanes.reduce((tall, lane) => {
       let h = lane.label ? 30 : 0;
-      (lane.steps || []).forEach((step) => { h += stepHeight(step, width) + 10; });
+      (lane.rows || []).forEach((row) => {
+        const cw = rowCardWidth(width, row.length);
+        // a row is as tall as its tallest card
+        h += row.reduce((t, step) => Math.max(t, stepHeight(step, cw)), 0) + 10;
+      });
       return Math.max(tall, h);
     }, 0);
     const own = fanned ? tallest + BAND_PAD * 2 : tallest;
@@ -266,12 +277,20 @@ export function buildPlaybookImage(payload = {}) {
           </div>
         </div>
       ) : null}
-      {(lane.steps || []).map((step, si) => (
-        <div key={si} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}>
-          {rail(step, stepHeight(step, width), si === (lane.steps || []).length - 1)}
-          {stepCard(step, width, si)}
-        </div>
-      ))}
+      {(lane.rows || []).map((row, ri) => {
+        const cw = rowCardWidth(width, row.length);
+        const last = ri === (lane.rows || []).length - 1;
+        return (
+          <div key={ri} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}>
+            {row.map((step, k) => (
+              <div key={k} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0, marginRight: k === row.length - 1 ? 0 : ROW_GAP }}>
+                {rail(step, stepHeight(step, cw), last || k > 0)}
+                {stepCard(step, cw, k)}
+              </div>
+            ))}
+          </div>
+        );
+      })}
     </div>
   );
 
@@ -287,7 +306,7 @@ export function buildPlaybookImage(payload = {}) {
       <div style={{ display: "flex", fontSize: 13, color: C.muted, marginTop: 6, flexShrink: 0 }}>
         {[
           (flow.depts || []).map((d) => d.name).join(" · "),
-          `${stages.reduce((n, s) => n + (s.lanes || []).reduce((m, l) => m + (l.steps || []).length, 0), 0)} steps`,
+          `${stages.reduce((n, s) => n + (s.lanes || []).reduce((m, l) => m + (l.rows || []).reduce((r, row) => r + row.length, 0), 0), 0)} steps`,
           // with the dates put away there is nothing to call projected
           flow.state === "running" ? "running"
             : flow.state === "paused" ? "on hold"
