@@ -75,10 +75,19 @@ export async function memberDepartmentMap() {
 export function filterTasks(tasks, scope, memberDepartments) {
   if (!scope.filterId) return tasks;
   return tasks.filter((task) => {
-    if (departmentOf(task) === scope.filterId) return true;
+    // Every department the task was put on, not just the one it was made in.
+    const owners = Array.isArray(task?.departments) && task.departments.length
+      ? task.departments.map((d) => String(d || "").trim()).filter(Boolean)
+      : [departmentOf(task)];
+    if (owners.includes(scope.filterId)) return true;
+
     if (!memberDepartments) return false;
-    const assignees = Array.isArray(task?.assignees) ? task.assignees : [];
-    return assignees.some((ref) => memberDepartments.get(refKey(ref)) === scope.filterId);
+    /* Anyone on the task brings it onto their own board, whether they are on
+       the task itself or on one of its steps. */
+    const subAssignees = (Array.isArray(task?.subtasks) ? task.subtasks : [])
+      .flatMap((s) => (Array.isArray(s?.assignees) ? s.assignees : []));
+    const people = [...(Array.isArray(task?.assignees) ? task.assignees : []), ...subAssignees];
+    return people.some((ref) => memberDepartments.get(refKey(ref)) === scope.filterId);
   });
 }
 
