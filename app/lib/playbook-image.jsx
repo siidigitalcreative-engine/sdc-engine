@@ -95,6 +95,13 @@ function stepHeight(step, width) {
   const chips = [step.deptName, step.typeName, step.duration, step.statusName];
   h += 10 + chipRows(chips, inner) * (CHIP_H + CHIP_GAP) - CHIP_GAP;
 
+  // The tools row, when the step names any. An icon is wider than its letters.
+  const tools = step.tools || [];
+  if (tools.length) {
+    const labels = tools.map((t) => `${t.name || ""}   `);
+    h += 8 + chipRows(labels, inner) * (CHIP_H + CHIP_GAP) - CHIP_GAP;
+  }
+
   if (step.when) h += 8 + 16;                       // the target line
   if (step.subtasks?.length) h += 9 + step.subtasks.length * 22;
   if (step.people?.length) h += 10 + 26;            // the people row, only when there is one
@@ -157,6 +164,30 @@ export function buildPlaybookImage(payload = {}) {
     </div>
   );
 
+  /* A tool the step is done in. The route has already turned each icon into
+     image data; one that could not be fetched falls back to its first letter,
+     so a missing icon never leaves a hole in the row. */
+  const toolChip = (tool, key) => (
+    <div key={key} style={{
+      display: "flex", alignItems: "center", height: CHIP_H, paddingLeft: 4, paddingRight: 9,
+      marginRight: CHIP_GAP, borderRadius: 11, backgroundColor: C.chip,
+    }}>
+      {tool.icon ? (
+        <img src={tool.icon} width={15} height={15} style={{ width: 15, height: 15, borderRadius: 4, marginRight: 6 }} />
+      ) : (
+        <div style={{
+          display: "flex", alignItems: "center", justifyContent: "center",
+          width: 15, height: 15, borderRadius: 4, marginRight: 6, backgroundColor: "#35323E",
+        }}>
+          <div style={{ display: "flex", fontSize: 9, fontWeight: 700, color: C.muted }}>
+            {String(tool.name || "?").charAt(0).toUpperCase()}
+          </div>
+        </div>
+      )}
+      <div style={{ display: "flex", fontSize: 11, fontWeight: 700, color: C.text2 }}>{tool.name}</div>
+    </div>
+  );
+
   const stepCard = (step, width, key) => {
     const pri = PRI[step.priority] || PRI.medium;
     const inner = width - 28;
@@ -186,6 +217,12 @@ export function buildPlaybookImage(payload = {}) {
           {step.duration ? chip(step.duration, C.text2, C.chip, "u") : null}
           {step.statusName ? chip(step.statusName, step.statusColor || C.muted, darken(step.statusColor), "s") : null}
         </div>
+
+        {(step.tools || []).length ? (
+          <div style={{ display: "flex", flexWrap: "wrap", marginTop: 8 }}>
+            {(step.tools || []).map((tool, ti) => toolChip(tool, `tool-${ti}`))}
+          </div>
+        ) : null}
 
         {step.when ? (
           <div style={{ display: "flex", fontSize: 11.5, color: C.muted, marginTop: 8 }}>
