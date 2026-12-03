@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 // confirm the running deployment is the build you expect.
 export async function GET() {
   return NextResponse.json(
-    { version: "2026-12-03-export-subtask-type", ok: true },
+    { version: "2026-12-03-export-subtask-type-2", ok: true },
     { headers: { "Cache-Control": "no-store" } }
   );
 }
