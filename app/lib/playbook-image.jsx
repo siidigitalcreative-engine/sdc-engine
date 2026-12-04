@@ -207,8 +207,14 @@ export function buildPlaybookImage(payload = {}) {
       const rows = (lane.rows || []).map((row, rowIndex) => {
         const cardWidth = rowCardWidth(width, row.length);
         const cardHeight = row.reduce((tall, step) => Math.max(tall, stepHeight(step, cardWidth)), 0);
-        const rowHeight = cardHeight + 10; // each card's bottom margin
-        const layout = { row, rowIndex, y, cardWidth, cardHeight, rowHeight };
+        // Give a decision row extra breathing room before its branch cards.
+        // The card itself keeps its 10px bottom margin; the remaining space
+        // lets the connector stem, horizontal rail, and child drops read cleanly.
+        const nextRow = lane.rows?.[rowIndex + 1];
+        const isDecisionBranch = row.length === 1 && !!row[0]?.decision && nextRow?.length > 1;
+        const gapAfter = isDecisionBranch ? 24 : 10;
+        const rowHeight = cardHeight + gapAfter;
+        const layout = { row, rowIndex, y, cardWidth, cardHeight, rowHeight, gapAfter };
         y += rowHeight;
         return layout;
       });
@@ -254,7 +260,8 @@ export function buildPlaybookImage(payload = {}) {
           ));
           const parentCenter = laneX + RAIL + stageLayout.width / 2;
           const parentBottom = laneY + rowLayout.y + stepHeight(decisionStep, rowLayout.cardWidth);
-          const branchY = laneY + nextRow.y - 5;
+          const branchGap = rowLayout.gapAfter || 10;
+          const branchY = parentBottom + branchGap / 2;
           const childTop = laneY + nextRow.y;
           let path = `M ${parentCenter} ${parentBottom} V ${branchY} H ${centers[centers.length - 1]}`;
           if (centers.length > 1) path = `M ${parentCenter} ${parentBottom} V ${branchY} H ${centers[0]} H ${centers[centers.length - 1]}`;
