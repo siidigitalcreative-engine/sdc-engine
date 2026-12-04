@@ -275,9 +275,8 @@ export default function PublicPlaybookPage() {
                       {branches && (
                         <div aria-hidden="true" className="tp-branch-connector" style={{ height: 28, marginLeft: 48, marginBottom: ROW_GAP }}>
                           <svg viewBox="0 0 100 28" preserveAspectRatio="none" style={{ display: "block", width: "100%", height: "100%", overflow: "visible" }}>
-                            <path d={`M 50 0 V 12 M ${50 / nextRow.length / 2} 12 H ${100 - 50 / nextRow.length / 2}`} fill="none" stroke="#E0A93C" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
+                            <path d={`M 50 0 V 12 M ${50 / nextRow.length} 12 H ${100 - 50 / nextRow.length}`} fill="none" stroke="#E0A93C" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
                             {nextRow.map((_, k) => <path key={k} d={`M ${(k + 0.5) * 100 / nextRow.length} 12 V 28`} fill="none" stroke="#E0A93C" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />)}
-                            <circle cx="50" cy="12" r="2.5" fill="#E0A93C" />
                           </svg>
                         </div>
                       )}
