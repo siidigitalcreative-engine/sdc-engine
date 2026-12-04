@@ -11,11 +11,11 @@ import { FONT_STACK } from "./print-fonts";
 const PAD = 40;                 // the equal margin around everything
 const W_MIN = 920;
 const LANE_MIN = 300;           // a lane never gets narrower than this
-const LANE_GAP = 16;
+const LANE_GAP = 14;
 const BAND_PAD = 14;
-const RAIL = 38;                // the numbered circle and the line under it
-const DOT = 26;
-const ROW_GAP = 10;   // the same gap the rows have top to bottom
+const RAIL = 44;                // 30px marker plus the live board's 14px card gutter
+const DOT = 30;
+const ROW_GAP = 14;   // matches the live board's fan-column gap
 const STRIP_H = 44;   // a section drawn closed rather than card by card
 
 /* What one card gets when several share a row. Each still carries its own
@@ -211,7 +211,7 @@ export function buildPlaybookImage(payload = {}) {
         // between a decision card and its branch cards.
         const nextRow = lane.rows?.[rowIndex + 1];
         const isDecisionBranch = row.length === 1 && !!row[0]?.decision && nextRow?.length > 1;
-        const gapAfter = isDecisionBranch ? 40 : 10;
+        const gapAfter = isDecisionBranch ? 34 : 10;
         const rowHeight = cardHeight + gapAfter;
         const layout = { row, rowIndex, y, cardWidth, cardHeight, rowHeight, gapAfter };
         y += rowHeight;
@@ -244,7 +244,9 @@ export function buildPlaybookImage(payload = {}) {
         const row = rowLayout.row;
         if (!row.length) return;
         markerPoints.push({
-          x: laneX + RAIL / 2,
+          // The live rail is 30px wide, followed by a 14px card gutter.
+          // Keep the marker centred at 15px while cards begin at x=44px.
+          x: laneX + DOT / 2,
           y: laneY + rowLayout.y + DOT / 2,
           stageIndex: stageLayout.stageIndex,
           stageTop,
@@ -266,7 +268,8 @@ export function buildPlaybookImage(payload = {}) {
           // centerlines. Drops overlap the card edge slightly to avoid seams.
           const path = `M ${parentCenter} ${parentBottom - 1} V ${branchY} M ${centers[0]} ${branchY} H ${centers[centers.length - 1]}`;
           centers.forEach((center) => {
-            decisionBranches.push(`M ${center} ${branchY} V ${childTop + 2}`);
+            // End on the card's top border so the connector visibly touches it.
+            decisionBranches.push(`M ${center} ${branchY} V ${childTop + 1}`);
           });
           decisionBranches.push(path);
         }
@@ -500,7 +503,7 @@ export function buildPlaybookImage(payload = {}) {
      keep their status-coloured circle; guide decisions use the board's diamond. */
   const railPlain = (step) => (
     <div style={{
-      display: "flex", alignItems: "flex-start", justifyContent: "center",
+      display: "flex", alignItems: "flex-start", justifyContent: "flex-start",
       width: RAIL, height: DOT, flexShrink: 0, marginRight: 0,
       position: "relative", zIndex: 3,
     }}>
@@ -519,25 +522,26 @@ export function buildPlaybookImage(payload = {}) {
 
   const guideRail = (step) => {
     const accent = step.decision ? GUIDE.decision : GUIDE.step;
+    const digits = String(step.no ?? "").length;
+    const diamondSize = Math.max(22, 14 + digits * 7);
+    const numberSize = Math.min(11, Math.max(7, (diamondSize - 8) / Math.max(1, digits * 0.62)));
     return (
       <div style={{
-        display: "flex", alignItems: "center", justifyContent: "center",
+        display: "flex", alignItems: "center", justifyContent: "flex-start",
         width: RAIL, height: DOT, flexShrink: 0, position: "relative", zIndex: 3,
       }}>
         {step.decision ? (
-          <div style={{
-            position: "relative", display: "flex", alignItems: "center", justifyContent: "center",
-            width: 22, height: 22, boxSizing: "border-box", flexShrink: 0,
-            transform: "rotate(45deg)", borderRadius: 4,
-            backgroundColor: C.card, border: `2px solid ${accent}`,
-          }}>
+          <div style={{ position: "relative", width: DOT, height: DOT, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            {/* Keep the number unrotated and centre it independently of the diamond border. */}
             <div style={{
-              position: "absolute", inset: 0,
-              display: "flex", alignItems: "center", justifyContent: "center",
-              width: "100%", height: "100%", boxSizing: "border-box",
-              transform: "rotate(-45deg)", textAlign: "center", lineHeight: 1,
-              fontSize: String(step.no || "").length > 2 ? 8 : String(step.no || "").length > 1 ? 10 : 11,
-              fontWeight: 700, fontVariantNumeric: "tabular-nums",
+              position: "absolute", left: "50%", top: "50%", width: diamondSize, height: diamondSize,
+              boxSizing: "border-box", transform: "translate(-50%, -50%) rotate(45deg)",
+              borderRadius: 4, backgroundColor: C.card, border: `2px solid ${accent}`,
+            }} />
+            <div style={{
+              position: "relative", zIndex: 1, display: "flex", alignItems: "center", justifyContent: "center",
+              width: DOT, height: DOT, textAlign: "center", lineHeight: 1,
+              fontSize: numberSize, fontWeight: 700, fontVariantNumeric: "tabular-nums",
               whiteSpace: "nowrap", color: accent,
             }}>{step.no || ""}</div>
           </div>
@@ -547,7 +551,7 @@ export function buildPlaybookImage(payload = {}) {
             width: DOT, height: DOT, borderRadius: DOT / 2, flexShrink: 0,
             backgroundColor: C.card, border: `2px solid ${accent}`,
           }}>
-            <div style={{ display: "flex", fontSize: 11, fontWeight: 700, color: accent }}>{step.no || ""}</div>
+            <div style={{ display: "flex", fontSize: digits > 3 ? 7 : digits > 2 ? 8 : digits > 1 ? 10 : 11, fontWeight: 700, color: accent }}>{step.no || ""}</div>
           </div>
         )}
       </div>
