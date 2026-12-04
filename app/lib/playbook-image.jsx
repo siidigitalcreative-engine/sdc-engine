@@ -527,7 +527,6 @@ export function buildPlaybookImage(payload = {}) {
                   <path d={`M ${parentCenter} 0 V 12 M ${centers[0]} 12 H ${centers[centers.length - 1]}`}
                     fill="none" stroke={GUIDE.decision} strokeWidth="2" strokeLinecap="round" />
                   {centers.map((x, k) => <path key={k} d={`M ${x} 12 V 26`} fill="none" stroke={GUIDE.decision} strokeWidth="2" strokeLinecap="round" />)}
-                  <circle cx={parentCenter} cy="12" r="3" fill={GUIDE.decision} />
                 </svg>
               ) : null}
             </div>
