@@ -1,4 +1,3 @@
-import { Fragment } from "react";
 import { FONT_STACK } from "./print-fonts";
 
 /* The whole playbook board as one picture: the title, its details, and every
@@ -133,6 +132,7 @@ function guideHeight(step, width) {
   return h + 12;                                                 // bottom padding
 }
 
+
 function stepHeight(step, width) {
   if (step.guide) return guideHeight(step, width);
   const inner = width - 28;                         // inside the card's padding
@@ -179,12 +179,18 @@ export function buildPlaybookImage(payload = {}) {
 
   /* ---- height ---- */
   const titleLines = linesFor(flow.name || "Playbook", 30, contentW);
-  // The products this playbook covers, when it covers any.
+  let H = PAD;
+  H += titleLines * 38 + 6 + 18;                    // title and the detail line
+  if (flow.desc) H += linesFor(flow.desc, 13, contentW) * 19 + 14;
+  // The products this playbook covers, as a wrapped row of codes.
   const skus = flow.skus || [];
+  if (skus.length) H += 12 + chipRows(skus.map((s) => s.sku), contentW) * (CHIP_H + CHIP_GAP) - CHIP_GAP;
+  H += 10;
 
-  /* Work out each lane's exact vertical layout once. The same measurements
-     drive both the cards and the connector rail, so a label, folded section,
-     or branch gap cannot make the rail drift away from its numbered markers. */
+  /* Lay out every lane and row once. The same measurements are used for the
+     cards, number markers, and connector paths, so the export cannot drift
+     when a section heading, a folded strip, or a taller neighbouring card is
+     present. */
   const stageLayouts = stages.map((stage, stageIndex) => {
     const lanes = stage.lanes || [];
     const fanned = lanes.length > 1;
@@ -193,78 +199,92 @@ export function buildPlaybookImage(payload = {}) {
       const labelHeight = lane.label ? 30 : 0;
       if (lane.folded) {
         return {
-          lane, laneIndex, labelHeight, folded: true,
-          rows: [], height: labelHeight + STRIP_H + 10,
+          lane, laneIndex, labelHeight, folded: true, rows: [],
+          height: labelHeight + STRIP_H + 10,
         };
       }
-
       let y = labelHeight;
       const rows = (lane.rows || []).map((row, rowIndex) => {
         const cardWidth = rowCardWidth(width, row.length);
-        const rowHeight = row.reduce((tall, step) => Math.max(tall, stepHeight(step, cardWidth)), 0) + 10; // card bottom margin
-        const connectorHeight = rowIndex > 0 && row[0]?.guide ? 18 : 0;
-        y += connectorHeight;
-        const layout = { row, rowIndex, y, height: rowHeight, connectorHeight };
+        const cardHeight = row.reduce((tall, step) => Math.max(tall, stepHeight(step, cardWidth)), 0);
+        const rowHeight = cardHeight + 10; // each card's bottom margin
+        const layout = { row, rowIndex, y, cardWidth, cardHeight, rowHeight };
         y += rowHeight;
         return layout;
       });
       return { lane, laneIndex, labelHeight, folded: false, rows, height: y };
     });
-
-    const contentHeight = laneLayouts.reduce((tall, lane) => Math.max(tall, lane.height), 0);
-    const height = contentHeight + (fanned ? BAND_PAD * 2 : 0);
-    return { stage, stageIndex, lanes: laneLayouts, fanned, width, contentHeight, height };
+    const tallest = laneLayouts.reduce((tall, lane) => Math.max(tall, lane.height), 0);
+    const height = fanned ? tallest + BAND_PAD * 2 : tallest;
+    return { stage, stageIndex, lanes: laneLayouts, fanned, width, tallest, height };
   });
 
-  let H = PAD;
-  H += titleLines * 38 + 6 + 18;                    // title and the detail line
-  if (flow.desc) H += linesFor(flow.desc, 13, contentW) * 19 + 14;
-  if (skus.length) H += 12 + chipRows(skus.map((s) => s.sku), contentW) * (CHIP_H + CHIP_GAP) - CHIP_GAP;
-  H += 10;
-  stageLayouts.forEach(({ height }) => { H += height + 18; });
+  stageLayouts.forEach((stage) => { H += stage.height + 18; });
   H += PAD - 18;
 
-  /* One continuous, orthogonal rail connects every visible numbered marker.
-     Section labels and folded/locked strips occupy the card column, not this
-     left rail, so the path remains visible while passing through them. */
-  const connectorMarkers = [];
-  let stageY = 0;
-  stageLayouts.forEach((layout) => {
-    layout.lanes.forEach((laneLayout) => {
+  /* The timeline is drawn once over the complete stage area. It connects the
+     numbered markers in reading order, passing through section labels and
+     folded/locked strips instead of restarting at each lane. */
+  const markerPoints = [];
+  const decisionBranches = [];
+  let stageTop = 0;
+  stageLayouts.forEach((stageLayout) => {
+    stageLayout.lanes.forEach((laneLayout) => {
+      const laneX = (stageLayout.fanned ? BAND_PAD : 0)
+        + laneLayout.laneIndex * (stageLayout.width + RAIL + LANE_GAP);
+      const laneY = stageTop + (stageLayout.fanned ? BAND_PAD : 0);
       if (laneLayout.folded) return;
-      const laneOffsetX = (layout.fanned ? BAND_PAD : 0)
-        + laneLayout.laneIndex * (layout.width + RAIL + LANE_GAP);
-      laneLayout.rows.forEach((rowLayout) => {
-        if (!rowLayout.row.length) return;
-        connectorMarkers.push({
-          x: laneOffsetX + RAIL / 2,
-          y: stageY + (layout.fanned ? BAND_PAD : 0) + rowLayout.y + DOT / 2,
-          stageIndex: layout.stageIndex,
-          stageTop: stageY,
-          stageBottom: stageY + layout.height,
-          laneIndex: laneLayout.laneIndex,
-          fanned: layout.fanned,
+
+      laneLayout.rows.forEach((rowLayout, rowIndex) => {
+        const row = rowLayout.row;
+        if (!row.length) return;
+        markerPoints.push({
+          x: laneX + RAIL / 2,
+          y: laneY + rowLayout.y + DOT / 2,
+          stageIndex: stageLayout.stageIndex,
+          stageTop,
+          stageBottom: stageTop + stageLayout.height,
         });
+
+        const nextRow = laneLayout.rows[rowIndex + 1];
+        const decisionStep = row.length === 1 && row[0]?.decision ? row[0] : null;
+        if (decisionStep && nextRow && nextRow.row.length > 1) {
+          const centers = nextRow.row.map((_, cardIndex) => (
+            laneX + RAIL + cardIndex * (nextRow.cardWidth + ROW_GAP) + nextRow.cardWidth / 2
+          ));
+          const parentCenter = laneX + RAIL + stageLayout.width / 2;
+          const parentBottom = laneY + rowLayout.y + stepHeight(decisionStep, rowLayout.cardWidth);
+          const branchY = laneY + nextRow.y - 5;
+          const childTop = laneY + nextRow.y;
+          let path = `M ${parentCenter} ${parentBottom} V ${branchY} H ${centers[centers.length - 1]}`;
+          if (centers.length > 1) path = `M ${parentCenter} ${parentBottom} V ${branchY} H ${centers[0]} H ${centers[centers.length - 1]}`;
+          centers.forEach((center) => {
+            decisionBranches.push(`M ${center} ${branchY} V ${childTop}`);
+          });
+          decisionBranches.push(path);
+        }
       });
     });
-    stageY += layout.height + 18;
+    stageTop += stageLayout.height + 18;
   });
 
-  const connectorPath = connectorMarkers.slice(1).reduce((path, point, index) => {
-    const previous = connectorMarkers[index];
-    if (previous.stageIndex !== point.stageIndex) {
-      // Use the open gap between stages for a horizontal change of lane.
-      const routeY = previous.stageBottom + 9;
-      return `${path} V ${routeY} H ${point.x} V ${point.y}`;
+  let timelinePath = "";
+  if (markerPoints.length) {
+    timelinePath = `M ${markerPoints[0].x} ${markerPoints[0].y}`;
+    for (let i = 1; i < markerPoints.length; i += 1) {
+      const previous = markerPoints[i - 1];
+      const current = markerPoints[i];
+      if (previous.x === current.x) {
+        timelinePath += ` V ${current.y}`;
+      } else {
+        const routeY = previous.stageIndex === current.stageIndex
+          ? previous.stageTop + 6
+          : previous.stageBottom + 9;
+        timelinePath += ` V ${routeY} H ${current.x} V ${current.y}`;
+      }
     }
-    if (previous.laneIndex !== point.laneIndex) {
-      // Parallel lanes meet in the clear top gutter of their shared stage.
-      const routeY = point.stageTop + 6;
-      return `${path} V ${routeY} H ${point.x} V ${point.y}`;
-    }
-    return `${path} V ${point.y}`;
-  }, connectorMarkers.length ? `M ${connectorMarkers[0].x} ${connectorMarkers[0].y}` : "");
-  const connectorHeight = stageLayouts.reduce((sum, stage) => sum + stage.height + 18, 0);
+  }
+  const stageAreaHeight = stageLayouts.reduce((sum, stage) => sum + stage.height + 18, 0);
 
   /* ---- drawing ---- */
   const chip = (text, color, soft, key) => (
@@ -374,6 +394,7 @@ export function buildPlaybookImage(payload = {}) {
     );
   };
 
+
   const stepCard = (step, width, key) => {
     if (step.guide) return guideCard(step, width, key);
     const pri = PRI[step.priority] || null;         // optional: no priority, no pill
@@ -468,12 +489,13 @@ export function buildPlaybookImage(payload = {}) {
     );
   };
 
-  /* The rail the board draws: a numbered circle per step with a line running
-     down to the next one, so the order reads at a glance. */
-  const railPlain = (step, cardH, isLast) => (
+  /* Number markers sit above the continuous timeline path. Standard steps
+     keep their status-coloured circle; guide decisions use the board's diamond. */
+  const railPlain = (step) => (
     <div style={{
-      display: "flex", flexDirection: "column", alignItems: "center",
-      width: RAIL, flexShrink: 0, marginRight: 0,
+      display: "flex", alignItems: "flex-start", justifyContent: "center",
+      width: RAIL, height: DOT, flexShrink: 0, marginRight: 0,
+      position: "relative", zIndex: 3,
     }}>
       <div style={{
         display: "flex", alignItems: "center", justifyContent: "center",
@@ -488,20 +510,16 @@ export function buildPlaybookImage(payload = {}) {
     </div>
   );
 
-  /* A guide's rail: the same numbered line, in the card's own colour, with a
-     diamond where the card is a decision. */
-  const guideRail = (step, cardH, isLast) => {
+  const guideRail = (step) => {
     const accent = step.decision ? GUIDE.decision : GUIDE.step;
     return (
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: RAIL, flexShrink: 0 }}>
+      <div style={{
+        display: "flex", alignItems: "center", justifyContent: "center",
+        width: RAIL, height: DOT, flexShrink: 0, position: "relative", zIndex: 3,
+      }}>
         {step.decision ? (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: DOT, height: DOT, flexShrink: 0 }}>
-            <div style={{
-              display: "flex", alignItems: "center", justifyContent: "center", width: 20, height: 20,
-              transform: "rotate(45deg)", borderRadius: 4, backgroundColor: C.card, border: `2px solid ${accent}`,
-            }}>
-              <div style={{ display: "flex", transform: "rotate(-45deg)", fontSize: 11, fontWeight: 700, color: accent }}>{step.no || ""}</div>
-            </div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 20, height: 20, transform: "rotate(45deg)", borderRadius: 4, backgroundColor: C.card, border: `2px solid ${accent}` }}>
+            <div style={{ display: "flex", transform: "rotate(-45deg)", fontSize: 11, fontWeight: 700, color: accent }}>{step.no || ""}</div>
           </div>
         ) : (
           <div style={{
@@ -515,7 +533,7 @@ export function buildPlaybookImage(payload = {}) {
       </div>
     );
   };
-  const rail = (step, cardH, isLast) => (step.guide ? guideRail(step, cardH, isLast) : railPlain(step, cardH, isLast));
+  const rail = (step) => (step.guide ? guideRail(step) : railPlain(step));
 
   /* A section drawn closed: what the board shows in place of its cards when
      it is folded away, locked, or not this person's to read. */
@@ -541,52 +559,36 @@ export function buildPlaybookImage(payload = {}) {
     );
   };
 
-  const laneBlock = (lane, width, key) => (
-    <div key={key} style={{ display: "flex", flexDirection: "column", width: width + RAIL, flexShrink: 0, position: "relative", zIndex: 2 }}>
-      {lane.label ? (
-        <div style={{ display: "flex", alignItems: "center", height: 30, paddingLeft: RAIL }}>
-          {lane.color ? (
-            <div style={{ display: "flex", width: 9, height: 9, borderRadius: 5, backgroundColor: lane.color, marginRight: 8 }} />
-          ) : null}
-          <div style={{ display: "flex", fontSize: 13, fontWeight: 700, color: lane.color || C.text }}>
-            {clip(lane.label, 13, width - 30)}
+  const laneBlock = (laneLayout, width, key) => {
+    const lane = laneLayout.lane;
+    return (
+      <div key={key} style={{ display: "flex", flexDirection: "column", width: width + RAIL, flexShrink: 0 }}>
+        {lane.label ? (
+          <div style={{ display: "flex", alignItems: "center", height: 30, paddingLeft: RAIL }}>
+            {lane.color ? (
+              <div style={{ display: "flex", width: 9, height: 9, borderRadius: 5, backgroundColor: lane.color, marginRight: 8 }} />
+            ) : null}
+            <div style={{ display: "flex", fontSize: 13, fontWeight: 700, color: lane.color || C.text }}>
+              {clip(lane.label, 13, width - 30)}
+            </div>
           </div>
-        </div>
-      ) : null}
-      {lane.folded ? foldedStrip(lane.folded, width) : (lane.rows || []).map((row, ri) => {
-        const cw = rowCardWidth(width, row.length);
-        const last = ri === (lane.rows || []).length - 1;
-        /* The line runs to the next number, so it follows the row's height,
-           not the first card's: the card beside it may be the taller one. */
-        const rowH = row.reduce((tall, step) => Math.max(tall, stepHeight(step, cw)), 0);
-        const connector = ri > 0 && row[0]?.guide ? (
-          <div key={`connector-${ri}`} style={{ display: "flex", height: 18, marginLeft: RAIL, width, flexShrink: 0 }}>
-            <svg width="100%" height="18" viewBox="0 0 1000 18" preserveAspectRatio="none">
-              <path d="M 500 0 V 9" fill="none" stroke={GUIDE.decision} strokeWidth="2" strokeLinecap="round" />
-              {row.length > 1 && <path d={`M ${500 / row.length} 9 H ${1000 - 500 / row.length}`} fill="none" stroke={GUIDE.decision} strokeWidth="2" strokeLinecap="round" />}
-              {row.map((_, k) => {
-                const x = (k + 0.5) * 1000 / row.length;
-                return <path key={k} d={`M ${x} 9 V 18`} fill="none" stroke={GUIDE.decision} strokeWidth="2" strokeLinecap="round" />;
-              })}
-            </svg>
-          </div>
-        ) : null;
-        return (
-          <Fragment key={ri}>
-            {connector}
-            <div style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}>
+        ) : null}
+        {lane.folded ? foldedStrip(lane.folded, width) : laneLayout.rows.map((rowLayout, ri) => {
+          const row = rowLayout.row;
+          return (
+            <div key={ri} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}>
               {row.map((step, k) => (
                 <div key={k} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0, marginRight: k === row.length - 1 ? 0 : ROW_GAP }}>
-                  {k === 0 ? rail(step, rowH, last) : null}
-                  {stepCard(step, cw, k)}
+                  {k === 0 ? rail(step) : null}
+                  {stepCard(step, rowLayout.cardWidth, k)}
                 </div>
               ))}
             </div>
-          </Fragment>
-        );
-      })}
-    </div>
-  );
+          );
+        })}
+      </div>
+    );
+  };
 
   const element = (
     <div style={{
@@ -622,44 +624,54 @@ export function buildPlaybookImage(payload = {}) {
       ) : null}
 
       <div style={{ display: "flex", flexDirection: "column", marginTop: 10, flexShrink: 0, position: "relative" }}>
-        {connectorPath ? (
+        {stageAreaHeight > 0 ? (
           <svg
             width={contentW}
-            height={connectorHeight}
-            viewBox={`0 0 ${contentW} ${connectorHeight}`}
-            style={{ position: "absolute", left: 0, top: 0, zIndex: 1, overflow: "visible", pointerEvents: "none" }}
+            height={stageAreaHeight}
+            viewBox={`0 0 ${contentW} ${stageAreaHeight}`}
+            style={{ position: "absolute", left: 0, top: 0, zIndex: 2 }}
           >
-            <path d={connectorPath} fill="none" stroke={flow.type === "guide" ? GUIDE.step : C.border} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            {timelinePath ? (
+              <path d={timelinePath} fill="none" stroke={C.border} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            ) : null}
+            {decisionBranches.map((path, index) => (
+              <path key={`decision-${index}`} d={path} fill="none" stroke="#E0A93C" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            ))}
           </svg>
         ) : null}
-        {stageLayouts.map((stageLayout, si) => {
-          const { lanes, fanned, width } = stageLayout;
-          const row = (
-            <div style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}>
-              {lanes.map((laneLayout, li) => (
-                <div key={li} style={{ display: "flex", flexShrink: 0, marginRight: li === lanes.length - 1 ? 0 : LANE_GAP }}>
-                  {laneBlock(laneLayout.lane, width, li)}
-                </div>
-              ))}
-            </div>
-          );
+        <div style={{ display: "flex", flexDirection: "column", flexShrink: 0, position: "relative" }}>
+          {stageLayouts.map((stageLayout, si) => {
+            const lanes = stageLayout.lanes;
+            const fanned = stageLayout.fanned;
+            const width = stageLayout.width;
 
-          if (!fanned) {
-            return <div key={si} style={{ display: "flex", flexDirection: "column", marginBottom: 18, flexShrink: 0 }}>{row}</div>;
-          }
-
-          return (
-            <div key={si} style={{ display: "flex", flexDirection: "column", marginBottom: 18, flexShrink: 0 }}>
-              <div style={{
-                display: "flex", flexDirection: "column", flexShrink: 0,
-                border: "1px dashed " + C.bandBorder, borderRadius: 18, backgroundColor: C.band,
-                padding: BAND_PAD, position: "relative", zIndex: 0,
-              }}>
-                {row}
+            const row = (
+              <div style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}>
+                {lanes.map((laneLayout, li) => (
+                  <div key={li} style={{ display: "flex", flexShrink: 0, marginRight: li === lanes.length - 1 ? 0 : LANE_GAP }}>
+                    {laneBlock(laneLayout, width, li)}
+                  </div>
+                ))}
               </div>
-            </div>
-          );
-        })}
+            );
+
+            if (!fanned) {
+              return <div key={si} style={{ display: "flex", flexDirection: "column", marginBottom: 18, flexShrink: 0 }}>{row}</div>;
+            }
+
+            return (
+              <div key={si} style={{ display: "flex", flexDirection: "column", marginBottom: 18, flexShrink: 0 }}>
+                <div style={{
+                  display: "flex", flexDirection: "column", flexShrink: 0,
+                  border: "1px dashed " + C.bandBorder, borderRadius: 18, backgroundColor: C.band,
+                  padding: BAND_PAD,
+                }}>
+                  {row}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
