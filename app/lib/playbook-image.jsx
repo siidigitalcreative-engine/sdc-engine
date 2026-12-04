@@ -527,22 +527,34 @@ export function buildPlaybookImage(payload = {}) {
     // multi-digit labels, and SVG's central text anchor for stable numerals.
     const diamondSize = Math.max(22, 14 + digits * 7);
     const numberSize = Math.min(11, Math.max(7, 11 - Math.max(0, digits - 1) * 2));
-    const diamondInset = (DOT - diamondSize) / 2;
     return (
       <div style={{
         display: "flex", alignItems: "center", justifyContent: "flex-start",
         width: RAIL, height: DOT, flexShrink: 0, position: "relative", zIndex: 3,
       }}>
         {step.decision ? (
-          <svg aria-hidden="true" width={DOT} height={DOT} viewBox={`0 0 ${DOT} ${DOT}`}
-            style={{ display: "block", overflow: "visible", flex: "none" }}>
-            <rect x={diamondInset} y={diamondInset} width={diamondSize} height={diamondSize}
-              rx="3.5" fill={C.card} stroke={accent} strokeWidth="2"
-              transform={`rotate(45 ${DOT / 2} ${DOT / 2})`} />
-            <text x={DOT / 2} y={DOT / 2} textAnchor="middle" dominantBaseline="central"
-              fill={accent} fontSize={numberSize} fontWeight="700"
-              fontFamily="inherit" fontVariant="tabular-nums">{step.no || ""}</text>
-          </svg>
+          /* Use Satori-supported flex boxes instead of inline SVG. The live
+             page can render SVG directly, but Next ImageResponse/Satori has
+             stricter SVG text-baseline handling and can fail the whole export.
+             Both layers share this fixed 30px centre; only the diamond grows. */
+          <div style={{
+            position: "relative", width: DOT, height: DOT, flex: "none",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            overflow: "visible",
+          }}>
+            <div style={{
+              position: "absolute", width: diamondSize, height: diamondSize,
+              boxSizing: "border-box", border: `2px solid ${accent}`,
+              borderRadius: 3.5, backgroundColor: C.card,
+              transform: "rotate(45deg)",
+            }} />
+            <div style={{
+              position: "absolute", top: 0, left: 0, width: DOT, height: DOT, display: "flex",
+              alignItems: "center", justifyContent: "center",
+              color: accent, fontSize: numberSize, fontWeight: 700,
+              lineHeight: 1, fontFamily: "inherit",
+            }}>{step.no || ""}</div>
+          </div>
         ) : (
           <div style={{
             display: "flex", alignItems: "center", justifyContent: "center",
