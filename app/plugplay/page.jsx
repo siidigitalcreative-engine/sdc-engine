@@ -9,6 +9,7 @@ import {
   BookOpen, Minus, Settings, Lock, Unlock, Users, Image as ImageIcon, Send } from "lucide-react";
 import { rowsOf, scheduleItems, stagesOf, upcomingHolidays } from "../lib/work-calendar";
 import { normalizeTools, toolIcon, toolNameFrom, withScheme } from "../lib/tool-links";
+import { upload as uploadToBlob } from "@vercel/blob/client";
 import { useLarkSend } from "../LarkSend";
 
 const ACCENT = "linear-gradient(135deg,#FFAA62 0%,#E53E30 100%)";
@@ -811,6 +812,7 @@ function PlugPlayPageInner() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name, desc: flowModal.desc, depts: flowModal.depts, tracksSkus: !!flowModal.tracksSkus,
+          type: flowModal.type === "guide" ? "guide" : undefined,
           from: flowModal.from || undefined,
           fromHome: flowModal.from ? homesRef.current[flowModal.from] : undefined,
           items: flowModal.from ? undefined : flowModal.depts.map((d) => ({ kind: "section", id: newId("sec"), label: deptById[d]?.name || "Section", dept: d })),
@@ -1081,7 +1083,7 @@ function PlugPlayPageInner() {
       </div>
 
       {stepModal && (
-        <StepModal data={stepModal} departments={meta?.departments || []} libs={libs} loadLibrary={loadLibrary} statuses={statuses} people={meta?.people || []}
+        <StepModal guide={flow?.type === "guide"} data={stepModal} departments={meta?.departments || []} libs={libs} loadLibrary={loadLibrary} statuses={statuses} people={meta?.people || []}
           onClose={() => setStepModal(null)}
           onSave={(step, changed) => {
             if (stepModal.mode === "edit") updateStep(step.id, step, changed.length ? { verb: `edited ${changed.join(", ")} on`, subject: step.title, kind: "step" } : undefined);
@@ -1289,6 +1291,7 @@ function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, p
             {picMenu === "lark" && pictureMenu((mode) => onSendToLark(mode))}
           </span>
 
+          {flow.type !== "guide" && (<>
           {/* Run controls stay on one line at every width. */}
           <span className="flex items-center gap-2.5 shrink-0 flex-nowrap">
             {state === "idle" ? (
@@ -1320,10 +1323,11 @@ function FlowHeader({ flow, deptById, doneStatus, saveState, goList, playFlow, p
               </>
             )}
           </span>
+          </>)}
 
           <button onClick={() => setHistoryOpen(true)} title="History — who did what, and when"
             className="tp-ib rounded-xl flex items-center justify-center" style={{ height: 38, width: 38, ...field }}><Clock size={16} /></button>
-          <button onClick={() => setFlowModal({ mode: "edit", name: flow.name, desc: flow.desc, depts: [...(flow.depts || [])], isTemplate: !!flow.isTemplate, tracksSkus: !!flow.tracksSkus, skuTemplate: !!flow.skuTemplate })}
+          <button onClick={() => setFlowModal({ mode: "edit", type: flow.type || "", name: flow.name, desc: flow.desc, depts: [...(flow.depts || [])], isTemplate: !!flow.isTemplate, tracksSkus: !!flow.tracksSkus, skuTemplate: !!flow.skuTemplate })}
             className="tp-ib rounded-xl px-3 text-sm font-medium inline-flex items-center gap-2" style={{ height: 38, ...field }}><Pencil size={15} /> Playbook details</button>
           <button onClick={archiveFlow} title={flow.archived ? "Take out of the archive" : "Archive — keeps it, out of the way"}
             className="tp-ib rounded-xl flex items-center justify-center" style={{ height: 38, width: 38, ...field }}>{flow.archived ? <RotateCcw size={16} /> : <Archive size={16} />}</button>
@@ -1401,10 +1405,12 @@ function PlaybookIndex({ flows, listTab, deptById, doneStatus, openFlow, playFlo
                     title="Delete for good" className="h-6 w-6 rounded-full flex items-center justify-center" style={{ background: "rgba(229,83,110,0.13)", color: "#E5536E" }}><Trash2 size={12} /></button>
                 </>
               ) : f.isTemplate ? (
-                <button onClick={(e) => { stop(e); setFlowModal({ mode: "new", name: "", desc: f.desc || "", depts: [...(f.depts || [])], from: f.id, tracksSkus: !!f.tracksSkus }); }}
+                <button onClick={(e) => { stop(e); setFlowModal({ mode: "new", name: "", desc: f.desc || "", depts: [...(f.depts || [])], from: f.id, type: f.type || "", tracksSkus: !!f.tracksSkus }); }}
                   title="Start a new playbook from this template"
                   className="inline-flex items-center gap-1.5 rounded-full px-2.5 h-6 text-[11px] font-semibold"
                   style={{ background: ACCENT, color: ON_ACCENT }}><Plus size={11} /> Use</button>
+              ) : f.type === "guide" ? (
+                <span className="inline-flex items-center rounded-full px-2.5 h-6 text-[11px] font-semibold" style={{ background: "var(--col)", color: "var(--text-2)", border: "1px solid var(--border)" }}>Guide</span>
               ) : state === "idle" ? (
                 <button onClick={(e) => { stop(e); playFlow(f.id); openFlow(f.id); }} title="Play this playbook"
                   className="h-6 w-6 rounded-full flex items-center justify-center" style={{ background: ACCENT, color: ON_ACCENT }}><Play size={11} fill="currentColor" /></button>
@@ -1824,6 +1830,88 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
     const last = !flow.items.slice(i + 1).some((x) => x.kind === "step");
     const roster = (meta?.people || []).filter((p) => p.dept === item.dept);
 
+    /* A guide's card is for reading: no status, dates, owners or subtasks.
+       It shows what the card says, its pictures, its links and its tools,
+       and says plainly whether it is a step or a decision. */
+    if (flow.type === "guide") {
+      const decision = !!item.decision;
+      const accent = decision ? "#E0A93C" : "#F0784B";
+      const pics = item.images || [];
+      return (
+        <div key={item.id} data-idx={i} className="flex gap-3.5">
+          {num ? (
+            <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
+              {decision ? (
+                <span className="flex items-center justify-center shrink-0" style={{ height: 30, width: 30 }}>
+                  <span className="flex items-center justify-center text-xs font-semibold"
+                    style={{ height: 24, width: 24, transform: "rotate(45deg)", borderRadius: 5, background: "var(--card)", color: accent, border: `2px solid ${accent}` }}>
+                    <span style={{ transform: "rotate(-45deg)" }}>{num}</span>
+                  </span>
+                </span>
+              ) : (
+                <span className="rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
+                  style={{ height: 30, width: 30, background: "var(--card)", color: accent, border: `2px solid ${accent}` }}>{num}</span>
+              )}
+              {!last && <span className="flex-1" style={{ width: 2, background: "var(--grid)", minHeight: 14, marginBottom: -ROW_GAP }} />}
+            </div>
+          ) : null}
+
+          <div className="flex-1 min-w-0 pb-0.5">
+            <div draggable
+              onDragStart={(e) => { if (e.target.closest("input,select,textarea,a,button,[data-detail]")) { e.preventDefault(); return; } setDrag({ kind: "item", id: item.id }); }}
+              onDragEnd={() => setDrag(null)}
+              className="tp-card rounded-2xl px-4 py-3.5 group"
+              style={{ ...panel, opacity: drag?.id === item.id ? 0.35 : 1, ...(decision ? { border: "1px dashed #E0A93C", background: "rgba(224,169,60,0.06)" } : {}) }}>
+
+              <div className="flex items-center gap-2">
+                <span className="shrink-0" style={{ color: "var(--faint)", cursor: "grab" }}><GripVertical size={16} /></span>
+                <Chip color={accent} soft={decision ? "rgba(224,169,60,0.15)" : "var(--col)"}>{decision ? "Decision" : "Step"}</Chip>
+                {dp && <Chip color={dp.color} soft={`${dp.color}1F`}>{dp.name}</Chip>}
+                <span className="ml-auto flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <button onClick={() => setStepModal({ mode: "edit", step: JSON.parse(JSON.stringify(item)) })} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg" style={{ color: "var(--text-2)" }}><Pencil size={14} /></button>
+                  <button onClick={() => askRemove(item)} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg" style={{ color: "#E5536E" }}><Trash2 size={14} /></button>
+                </span>
+              </div>
+
+              <div className="pl-6 mt-2">
+                <p className="text-[15px] font-semibold leading-snug" style={{ color: "var(--text)" }}>{item.title || "Untitled card"}</p>
+                {item.desc && <p className="text-[13px] leading-relaxed mt-1.5 whitespace-pre-wrap" style={{ color: "var(--text-2)" }}>{item.desc}</p>}
+                {item.notes && <p className="text-[13px] leading-relaxed mt-2.5 rounded-xl px-3 py-2.5 whitespace-pre-wrap" style={{ background: "var(--col)", color: "var(--text-2)" }}>{item.notes}</p>}
+
+                {pics.length > 0 && (
+                  <div data-detail className="grid gap-2.5 mt-3" style={{ gridTemplateColumns: `repeat(${Math.min(pics.length, 3)}, minmax(0, 1fr))` }}>
+                    {pics.map((im, ii) => (
+                      <a key={ii} href={im.url} target="_blank" rel="noopener noreferrer" className="block rounded-xl overflow-hidden" style={{ background: "var(--col)", border: "1px solid var(--border)" }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={im.url} alt={im.caption || ""} loading="lazy" style={{ width: "100%", maxHeight: 260, objectFit: "cover", display: "block" }} />
+                        {im.caption && <span className="block px-2.5 py-1.5 text-xs" style={{ color: "var(--muted)" }}>{im.caption}</span>}
+                      </a>
+                    ))}
+                  </div>
+                )}
+
+                {tools.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap mt-3">
+                    {tools.map((t, ti) => <ToolChip key={ti} tool={t} />)}
+                  </div>
+                )}
+
+                {item.links.length > 0 && (
+                  <div data-detail className="flex flex-wrap gap-x-4 gap-y-1.5 mt-3">
+                    {item.links.map((l, li) => (
+                      <a key={li} href={l.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm hover:underline" style={{ color: "#3E8ED0" }}>
+                        <Link2 size={13} /> {l.label}
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div key={item.id} data-idx={i} className="flex gap-3.5">
         {!flow.hideDates && (
@@ -2227,14 +2315,39 @@ function PlugLibrary({ meta, paletteDept, setPaletteDept, libs, query, setQuery,
 
 /* --------------------------------- modals ---------------------------------- */
 
-function StepModal({ data, departments, libs, loadLibrary, statuses, people, onClose, onSave }) {
+function StepModal({ guide, data, departments, libs, loadLibrary, statuses, people, onClose, onSave }) {
   const [step, setStep] = useState(() => ({
     ...data.step,
     links: (data.step.links || []).map((l) => ({ ...l })),
     tools: (data.step.tools || []).map((t) => ({ ...t })),
     subtasks: (data.step.subtasks || []).map((t) => ({ ...t })),
+    images: (data.step.images || []).map((im) => ({ ...im })),
   }));
   const set = (patch) => setStep((s) => ({ ...s, ...patch }));
+  const [uploading, setUploading] = useState(0);
+  const [imgErr, setImgErr] = useState("");
+
+  /* Straight from the browser to Blob storage, the same way task attachments
+     go, so a screenshot of any size never passes through this server. */
+  const addImages = async (fileList) => {
+    const files = Array.from(fileList || []).filter((f) => /^image\//.test(f.type));
+    if (!files.length) { setImgErr("Pick an image file."); return; }
+    setImgErr("");
+    for (const file of files) {
+      if (file.size > 15 * 1024 * 1024) { setImgErr(`${file.name} is over 15 MB.`); continue; }
+      setUploading((n) => n + 1);
+      try {
+        const safe = String(file.name || "image").replace(/[^\w.\-]+/g, "_").slice(0, 120);
+        const pathname = `sdc/attachments/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safe}`;
+        const blob = await uploadToBlob(pathname, file, {
+          access: "private", handleUploadUrl: "/api/upload-token", contentType: file.type || undefined,
+        });
+        const url = `${window.location.origin}/api/attachments/${blob.pathname}`;
+        setStep((s) => ({ ...s, images: [...(s.images || []), { url, caption: "" }].slice(0, 12) }));
+      } catch (e) { setImgErr(e?.message || "That image could not be uploaded."); }
+      setUploading((n) => n - 1);
+    }
+  };
   useEffect(() => { if (step.dept && !libs[step.dept]) loadLibrary(step.dept); }, [step.dept, libs, loadLibrary]);
 
   const types = libs[step.dept]?.types || [];
@@ -2256,7 +2369,9 @@ function StepModal({ data, departments, libs, loadLibrary, statuses, people, onC
     if ((was.links || []).length !== step.links.filter((l) => (l.url || "").trim()).length) changed.push("links");
     if ((was.tools || []).map((t) => t.url).join() !== normalizeTools(step.tools).map((t) => t.url).join()) changed.push("tools");
     if ((was.subtasks || []).length !== step.subtasks.filter((t) => (t.title || "").trim()).length) changed.push("subtasks");
-    onSave({ ...step, title, links: step.links.filter((l) => (l.url || "").trim()),
+    if (!!was.decision !== !!step.decision) changed.push("card type");
+    if ((was.images || []).map((x) => x.url + x.caption).join() !== (step.images || []).map((x) => x.url + x.caption).join()) changed.push("images");
+    onSave({ ...step, images: (step.images || []).filter((x) => (x.url || "").trim()), links: step.links.filter((l) => (l.url || "").trim()),
       tools: normalizeTools(step.tools), subtasks: step.subtasks.filter((t) => (t.title || "").trim()) }, changed);
   };
 
@@ -2265,6 +2380,26 @@ function StepModal({ data, departments, libs, loadLibrary, statuses, people, onC
       <div className="p-5 space-y-4">
         <input autoFocus value={step.title} onChange={(e) => set({ title: e.target.value })} placeholder="Step title"
           className="w-full text-lg outline-none pb-1 bg-transparent" style={{ borderBottom: "2px solid var(--border)", color: "var(--text)" }} />
+
+        {guide && (
+          <div>
+            <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Card type</span>
+            <div className="grid grid-cols-2 gap-2 mt-1.5">
+              {[[false, "Step", "Something to do"], [true, "Decision", "A question with different paths"]].map(([val, name, hint]) => {
+                const on = !!step.decision === val;
+                return (
+                  <button key={name} type="button" onClick={() => set({ decision: val })}
+                    className="tp-pill rounded-xl px-3 py-2 text-left"
+                    style={on ? { background: val ? "rgba(224,169,60,0.15)" : "var(--col)", border: `1px solid ${val ? "#E0A93C" : "#F0784B"}` }
+                      : { background: "var(--col)", border: "1px solid var(--border)" }}>
+                    <span className="block text-sm font-semibold" style={{ color: on && val ? "#E0A93C" : "var(--text)" }}>{name}</span>
+                    <span className="block text-xs mt-0.5" style={{ color: "var(--muted)" }}>{hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <label className="block"><span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Department</span>
@@ -2277,6 +2412,7 @@ function StepModal({ data, departments, libs, loadLibrary, statuses, people, onC
               <option value="">No type</option>
               {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select></label>
+          {!guide && (<>
           <label className="block"><span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Status</span>
             <select value={step.status} onChange={(e) => set({ status: e.target.value })} className="mt-1 w-full rounded-lg px-3 py-2 text-sm outline-none" style={field}>
               {statuses.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -2314,8 +2450,10 @@ function StepModal({ data, departments, libs, loadLibrary, statuses, people, onC
             <select value={step.duration.unit} onChange={(e) => set({ duration: { ...step.duration, unit: e.target.value } })} className="mt-1 w-full rounded-lg px-3 py-2 text-sm outline-none" style={field}>
               {UNITS.map((u) => <option key={u.id} value={u.id}>{unitLabel(u.id, step.duration)}</option>)}
             </select></label>
+          </>)}
         </div>
 
+        {!guide && (<>
         <div>
           <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Assignees</span>
           <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
@@ -2354,12 +2492,44 @@ function StepModal({ data, departments, libs, loadLibrary, statuses, people, onC
           </div>
         </div>
 
+        </>)}
+
         <label className="block"><span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Task description</span>
           <textarea value={step.desc} onChange={(e) => set({ desc: e.target.value })} rows={2} placeholder="What this step delivers"
             className="mt-1 w-full rounded-lg px-3 py-2 text-sm resize-none outline-none" style={field} /></label>
         <label className="block"><span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Notes</span>
           <textarea value={step.notes} onChange={(e) => set({ notes: e.target.value })} rows={2} placeholder="Specs, reminders, anything the owner needs"
             className="mt-1 w-full rounded-lg px-3 py-2 text-sm resize-none outline-none" style={field} /></label>
+
+        {guide && (
+          <div>
+            <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Images <span style={{ opacity: 0.7 }}>· screenshots, photos, examples</span></span>
+            <div className="grid grid-cols-2 gap-2.5 mt-1.5">
+              {(step.images || []).map((im, i) => (
+                <div key={im.url + i} className="rounded-xl overflow-hidden" style={{ background: "var(--col)", border: "1px solid var(--border)" }}>
+                  <div className="relative">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={im.url} alt={im.caption || ""} style={{ width: "100%", height: 110, objectFit: "cover", display: "block" }} />
+                    <button type="button" onClick={() => set({ images: step.images.filter((_, xi) => xi !== i) })} title="Remove"
+                      className="absolute top-1.5 right-1.5 h-6 w-6 rounded-full flex items-center justify-center" style={{ background: "rgba(0,0,0,.6)", color: "#fff" }}><X size={13} /></button>
+                  </div>
+                  <input value={im.caption || ""} placeholder="Caption (optional)" maxLength={160}
+                    onChange={(e) => set({ images: step.images.map((x, xi) => (xi === i ? { ...x, caption: e.target.value } : x)) })}
+                    className="w-full bg-transparent outline-none px-2.5 py-1.5 text-xs" style={{ color: "var(--text-2)" }} />
+                </div>
+              ))}
+              {uploading > 0 && (
+                <div className="rounded-xl flex items-center justify-center text-xs" style={{ height: 110, border: "1px dashed var(--border)", color: "var(--muted)" }}>Uploading…</div>
+              )}
+            </div>
+            <label className="tp-ib mt-2 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium cursor-pointer" style={{ color: "var(--text-2)" }}>
+              <Plus size={14} /> Add images
+              <input type="file" accept="image/*" multiple className="hidden" disabled={(step.images || []).length >= 12}
+                onChange={(e) => { addImages(e.target.files); e.target.value = ""; }} />
+            </label>
+            {imgErr && <p className="text-xs mt-1" style={{ color: "#E5536E" }}>{imgErr}</p>}
+          </div>
+        )}
 
         {/* Optional. Paste the address of each tool the step is done in and
             the site's own icon shows, on the card and in the export. */}
@@ -2852,6 +3022,27 @@ function FlowModal({ data, setData, departments, flows, onClose, onSave, onCopyA
       <div className="p-5 space-y-4">
         <input autoFocus value={data.name} onChange={(e) => setData((d) => ({ ...d, name: e.target.value }))} placeholder="Playbook name — e.g. New SKU launch"
           className="w-full text-lg outline-none pb-1 bg-transparent" style={{ borderBottom: "2px solid var(--border)", color: "var(--text)" }} />
+        {isNew && !data.from && (
+          <div>
+            <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Type</span>
+            <div className="grid grid-cols-2 gap-2 mt-1.5">
+              {[["", "Playbook", "Steps with owners, dates and a run clock"], ["guide", "Guide", "A procedure read top to bottom: images, links, details and decisions"]].map(([val, name, hint]) => {
+                const on = (data.type || "") === val;
+                return (
+                  <button key={name} type="button" onClick={() => setData((d) => ({ ...d, type: val }))}
+                    className="tp-pill rounded-xl px-3 py-2.5 text-left"
+                    style={{ background: "var(--col)", border: `1px solid ${on ? "#F0784B" : "var(--border)"}` }}>
+                    <span className="block text-sm font-semibold" style={{ color: "var(--text)" }}>{name}</span>
+                    <span className="block text-xs mt-0.5 leading-snug" style={{ color: "var(--muted)" }}>{hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {!isNew && data.type === "guide" && (
+          <p className="text-xs" style={{ color: "var(--muted)" }}>This is a guide: a procedure read top to bottom.</p>
+        )}
         <label className="block"><span className="text-xs font-medium" style={{ color: "var(--muted)" }}>What this process covers</span>
           <textarea value={data.desc || ""} onChange={(e) => setData((d) => ({ ...d, desc: e.target.value }))} rows={2} placeholder="When to use it, and where it ends"
             className="mt-1 w-full rounded-lg px-3 py-2 text-sm resize-none outline-none" style={field} /></label>
