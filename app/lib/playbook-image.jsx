@@ -525,8 +525,9 @@ export function buildPlaybookImage(payload = {}) {
         width: RAIL, height: 30, flexShrink: 0, position: "relative", zIndex: 3,
       }}>
         {step.decision ? (
-          /* Match the live Playbook marker exactly: a 30px centering wrapper
-             around a 24px diamond, with a 12px semibold numeral. */
+          /* Mirror the live Playbook marker DOM: the numeral is a normal
+             inline text span counter-rotated inside the centered diamond.
+             Keep Tailwind text-xs line-height (16px) for matching glyph metrics. */
           <div style={{
             display: "flex", alignItems: "center", justifyContent: "center",
             width: 30, height: 30, flexShrink: 0,
@@ -536,13 +537,9 @@ export function buildPlaybookImage(payload = {}) {
               width: 24, height: 24, boxSizing: "border-box", flexShrink: 0,
               transform: "rotate(45deg)", borderRadius: 5,
               backgroundColor: C.card, border: `2px solid ${accent}`,
-              color: accent, fontSize: 12, fontWeight: 600,
+              color: accent, fontSize: 12, fontWeight: 600, lineHeight: "16px",
             }}>
-              <div style={{
-                display: "flex", alignItems: "center", justifyContent: "center",
-                width: "100%", height: "100%", boxSizing: "border-box",
-                transform: "rotate(-45deg)", textAlign: "center", lineHeight: 1,
-              }}>{step.no || ""}</div>
+              <span style={{ transform: "rotate(-45deg)" }}>{step.no || ""}</span>
             </div>
           </div>
         ) : (
