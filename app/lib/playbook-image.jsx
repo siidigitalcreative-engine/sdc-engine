@@ -537,6 +537,9 @@ export function buildPlaybookImage(payload = {}) {
               width: "100%", height: "100%", boxSizing: "border-box",
               transform: "rotate(-45deg)", textAlign: "center", lineHeight: 1,
               fontSize: 11, fontWeight: 700, color: accent,
+              /* Optical correction: the numeral's font box sits slightly high
+                 even when the flex box is mathematically centered. */
+              paddingTop: 1, 
             }}>{step.no || ""}</div>
           </div>
         ) : (
