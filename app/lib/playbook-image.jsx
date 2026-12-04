@@ -86,7 +86,54 @@ function chipRows(labels, width) {
   return rows;
 }
 
+/* ---- Guide cards ----
+
+   A guide's card is for reading, so the picture shows what the card says in
+   full: its label, details, notes, pictures and links, and none of the status,
+   dates or owners a playbook step carries. */
+const GUIDE = { step: "#F0784B", decision: "#E0A93C", decisionSoft: "#332B19", decisionCard: "#211D17" };
+const IMG_GAP = 10, IMG_MAX_H = 260, CAPTION_PAD = 12;
+
+/* Pictures laid out the way the board lays them: up to three across, each as
+   tall as its own proportions allow, to a ceiling. Worked out here so the
+   card's height is known before it is drawn. */
+function imageLayout(step, inner) {
+  const pics = step.images || [];
+  if (!pics.length) return { rows: [], total: 0 };
+  const cols = Math.min(pics.length, 3);
+  const cell = Math.floor((inner - (cols - 1) * IMG_GAP) / cols);
+  const rows = [];
+  for (let i = 0; i < pics.length; i += cols) {
+    const items = pics.slice(i, i + cols).map((im) => {
+      const imgH = im.src && im.w > 0
+        ? Math.min(IMG_MAX_H, Math.max(40, Math.round((cell - 2) * im.h / im.w)))
+        : 70;
+      const cap = im.caption ? linesFor(im.caption, 11, cell - 16) * 15 + CAPTION_PAD : 0;
+      return { im, imgH, cap, h: imgH + cap + 2 };
+    });
+    rows.push({ items, height: items.reduce((t, x) => Math.max(t, x.h), 0) });
+  }
+  const total = rows.reduce((t, r) => t + r.height, 0) + (rows.length - 1) * IMG_GAP;
+  return { rows, cell, total };
+}
+
+function guideHeight(step, width) {
+  const inner = width - 28;
+  let h = 12 + CHIP_H;                                           // top padding and the label row
+  h += 8 + linesFor(step.title, 15, inner) * 21;                 // title
+  if (step.desc) h += 6 + linesFor(step.desc, 13, inner) * 19;   // in full, not clipped
+  if (step.notes) h += 8 + linesFor(step.notes, 12, inner - 20) * 17 + 20;
+  const pics = imageLayout(step, inner);
+  if (pics.total) h += 10 + pics.total;
+  const tools = step.tools || [];
+  if (tools.length) h += 8 + chipRows(tools.map((t) => `${t.name || ""}   `), inner) * (CHIP_H + CHIP_GAP) - CHIP_GAP;
+  const links = step.links || [];
+  if (links.length) h += 8 + chipRows(links.map((l) => l.label), inner) * (CHIP_H + CHIP_GAP) - CHIP_GAP;
+  return h + 12;                                                 // bottom padding
+}
+
 function stepHeight(step, width) {
+  if (step.guide) return guideHeight(step, width);
   const inner = width - 28;                         // inside the card's padding
   let h = 12;                                       // top padding
   if (PRI[step.priority]) h += CHIP_H + 8;          // the pill and the gap under it, when there is one
@@ -194,7 +241,82 @@ export function buildPlaybookImage(payload = {}) {
     </div>
   );
 
+  const guideCard = (step, width, key) => {
+    const inner = width - 28;
+    const decision = !!step.decision;
+    const accent = decision ? GUIDE.decision : GUIDE.step;
+    const pics = imageLayout(step, inner);
+    return (
+      <div key={key} style={{
+        display: "flex", flexDirection: "column", width, marginBottom: 10, flexShrink: 0,
+        border: decision ? "1px dashed #E0A93C" : "1px solid #2E2B35", borderRadius: 14,
+        backgroundColor: decision ? GUIDE.decisionCard : "#1B191F",
+        paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 12,
+      }}>
+        <div style={{ display: "flex" }}>
+          {chip(decision ? "Decision" : "Step", accent, decision ? GUIDE.decisionSoft : C.chip, "k")}
+          {step.deptName ? chip(clip(step.deptName, 11, inner * 0.5), C.deptText, C.deptChip, "d") : null}
+        </div>
+
+        <div style={{ display: "flex", fontSize: 15, fontWeight: 700, marginTop: 8, lineHeight: 1.4, color: C.text }}>
+          {step.title || "Untitled card"}
+        </div>
+
+        {step.desc ? (
+          <div style={{ display: "flex", fontSize: 13, color: C.text2, marginTop: 6, lineHeight: 1.46, whiteSpace: "pre-wrap" }}>{step.desc}</div>
+        ) : null}
+
+        {step.notes ? (
+          <div style={{
+            display: "flex", fontSize: 12, color: C.text2, marginTop: 8, lineHeight: 1.42, whiteSpace: "pre-wrap",
+            backgroundColor: C.chip, borderRadius: 10, padding: 10,
+          }}>{step.notes}</div>
+        ) : null}
+
+        {pics.rows.length ? (
+          <div style={{ display: "flex", flexDirection: "column", marginTop: 10 }}>
+            {pics.rows.map((row, ri) => (
+              <div key={ri} style={{ display: "flex", alignItems: "flex-start", marginTop: ri ? IMG_GAP : 0 }}>
+                {row.items.map(({ im, imgH }, ci) => (
+                  <div key={ci} style={{
+                    display: "flex", flexDirection: "column", width: pics.cell, flexShrink: 0,
+                    marginRight: ci === row.items.length - 1 ? 0 : IMG_GAP,
+                    border: "1px solid " + C.border, borderRadius: 10, backgroundColor: C.chip, overflow: "hidden",
+                  }}>
+                    {im.src ? (
+                      <img src={im.src} width={pics.cell - 2} height={imgH} style={{ width: pics.cell - 2, height: imgH, objectFit: "cover" }} />
+                    ) : (
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: pics.cell - 2, height: imgH, fontSize: 11, color: C.faint }}>
+                        Image unavailable
+                      </div>
+                    )}
+                    {im.caption ? (
+                      <div style={{ display: "flex", fontSize: 11, color: C.muted, lineHeight: 1.36, padding: "6px 8px" }}>{im.caption}</div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        {(step.tools || []).length ? (
+          <div style={{ display: "flex", flexWrap: "wrap", marginTop: 8 }}>
+            {(step.tools || []).map((tool, ti) => toolChip(tool, `tool-${ti}`))}
+          </div>
+        ) : null}
+
+        {(step.links || []).length ? (
+          <div style={{ display: "flex", flexWrap: "wrap", marginTop: 8 }}>
+            {(step.links || []).map((l, li) => chip(l.label, "#3E8ED0", C.chip, `link-${li}`))}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
   const stepCard = (step, width, key) => {
+    if (step.guide) return guideCard(step, width, key);
     const pri = PRI[step.priority] || null;         // optional: no priority, no pill
     const inner = width - 28;
     return (
@@ -289,7 +411,7 @@ export function buildPlaybookImage(payload = {}) {
 
   /* The rail the board draws: a numbered circle per step with a line running
      down to the next one, so the order reads at a glance. */
-  const rail = (step, cardH, isLast) => (
+  const railPlain = (step, cardH, isLast) => (
     <div style={{
       display: "flex", flexDirection: "column", alignItems: "center",
       width: RAIL, flexShrink: 0, marginRight: 0,
@@ -309,6 +431,38 @@ export function buildPlaybookImage(payload = {}) {
       ) : null}
     </div>
   );
+
+  /* A guide's rail: the same numbered line, in the card's own colour, with a
+     diamond where the card is a decision. */
+  const guideRail = (step, cardH, isLast) => {
+    const accent = step.decision ? GUIDE.decision : GUIDE.step;
+    return (
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: RAIL, flexShrink: 0 }}>
+        {step.decision ? (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: DOT, height: DOT, flexShrink: 0 }}>
+            <div style={{
+              display: "flex", alignItems: "center", justifyContent: "center", width: 20, height: 20,
+              transform: "rotate(45deg)", borderRadius: 4, backgroundColor: C.card, border: `2px solid ${accent}`,
+            }}>
+              <div style={{ display: "flex", transform: "rotate(-45deg)", fontSize: 11, fontWeight: 700, color: accent }}>{step.no || ""}</div>
+            </div>
+          </div>
+        ) : (
+          <div style={{
+            display: "flex", alignItems: "center", justifyContent: "center",
+            width: DOT, height: DOT, borderRadius: DOT / 2, flexShrink: 0,
+            backgroundColor: C.card, border: `2px solid ${accent}`,
+          }}>
+            <div style={{ display: "flex", fontSize: 11, fontWeight: 700, color: accent }}>{step.no || ""}</div>
+          </div>
+        )}
+        {!isLast ? (
+          <div style={{ display: "flex", width: 2, height: Math.max(0, cardH - DOT + 10), backgroundColor: C.border }} />
+        ) : null}
+      </div>
+    );
+  };
+  const rail = (step, cardH, isLast) => (step.guide ? guideRail(step, cardH, isLast) : railPlain(step, cardH, isLast));
 
   /* A section drawn closed: what the board shows in place of its cards when
      it is folded away, locked, or not this person's to read. */
