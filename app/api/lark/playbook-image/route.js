@@ -3,7 +3,7 @@ import { ImageResponse } from "next/og";
 import { interFonts } from "../../../lib/print-fonts";
 import { resolveWebhook } from "../../../lib/lark-target-store";
 import { buildPlaybookImage } from "../../../lib/playbook-image";
-import { inlineToolIcons } from "../../../lib/tool-icons";
+import { inlineStepImages, inlineToolIcons } from "../../../lib/tool-icons";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -40,7 +40,7 @@ export async function POST(request) {
     /* The page sends the board already resolved, bar the tool icons: those
        are addresses, so they are pulled in before anything is drawn. */
     step = "render";
-    const { element, width, height } = buildPlaybookImage(await inlineToolIcons(body));
+    const { element, width, height } = buildPlaybookImage(await inlineStepImages(await inlineToolIcons(body)));
     const png = new Uint8Array(
       await new ImageResponse(element, { width, height, fonts: await interFonts() }).arrayBuffer()
     );
