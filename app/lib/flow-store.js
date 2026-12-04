@@ -39,8 +39,22 @@ function normalizeSubtask(task = {}) {
   };
 }
 
+/* Pictures on a guide card. Each is a link (an upload from this app, or any
+   web address) with an optional caption. Kept off the step entirely when there
+   are none, so a card without pictures is stored exactly as it was before. */
+function normalizeImages(list) {
+  return (Array.isArray(list) ? list : [])
+    .map((img) => ({
+      url: /^https?:\/\//i.test(String(img?.url || "")) ? clean(img.url, 600) : "",
+      caption: clean(img?.caption, 160),
+    }))
+    .filter((img) => img.url)
+    .slice(0, 12);
+}
+
 function normalizeStep(step = {}) {
   const statusRaw = String(step.status || "").trim();
+  const images = normalizeImages(step.images);
   return {
     kind: "step",
     id: String(step.id || id("step")),
@@ -58,6 +72,10 @@ function normalizeStep(step = {}) {
     /* Optional: the sites the work is done in. Kept as links only, with the
        name and the icon worked out from each one. */
     tools: normalizeTools(step.tools),
+    /* Guides only: the card is a decision (a question with branches) rather
+       than an actual step. Absent means an ordinary step. */
+    ...(step.decision ? { decision: true } : {}),
+    ...(images.length ? { images } : {}),
     /* Runs beside the step before it rather than after it. A run of these
        makes one row of columns, which is how a stage fans out. Set by
        dropping a card on the right-hand edge of another. */
@@ -203,6 +221,11 @@ function normalizeFlow(flow = {}) {
     name: clean(flow.name, 120) || "Untitled playbook",
     desc: multiline(flow.desc, 1000),
     depts,
+    /* Two kinds of playbook. Absent is the ordinary one: steps that are
+       scheduled, assigned and played. "guide" is a reference procedure, read
+       top to bottom, whose cards carry pictures, links and details and can be
+       marked as a decision. */
+    ...(flow.type === "guide" ? { type: "guide" } : {}),
     items: (Array.isArray(flow.items) ? flow.items : []).map(normalizeItem).slice(0, 300),
     history: (Array.isArray(flow.history) ? flow.history : []).map(normalizeEvent).slice(-300),
     createdAt: stamp(flow.createdAt) || Date.now(),
