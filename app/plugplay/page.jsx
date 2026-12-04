@@ -961,6 +961,14 @@ function PlugPlayPageInner() {
               return {
                 no: k === 0 ? n : null,
                 title: item.title, desc: descOf(item), tools: toolsOf(item),
+                /* A guide's card is drawn as a reading card: its label, details,
+                   pictures and links. The pictures go as addresses; the route
+                   fetches them before anything is drawn. */
+                ...(flow.type === "guide" ? {
+                  guide: true, decision: !!item.decision, notes: item.notes || "",
+                  images: (item.images || []).map((im) => ({ url: im.url, caption: im.caption || "" })),
+                  links: (item.links || []).map((l) => ({ label: l.label, url: l.url })),
+                } : {}),
                 priority: item.priority,
                 statusName: st.name || "", statusColor: st.color || "#8E8A96", statusSoft: st.soft || "#ECEBEE",
                 done: item.status === doneStatus,
