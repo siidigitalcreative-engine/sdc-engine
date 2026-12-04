@@ -207,12 +207,11 @@ export function buildPlaybookImage(payload = {}) {
       const rows = (lane.rows || []).map((row, rowIndex) => {
         const cardWidth = rowCardWidth(width, row.length);
         const cardHeight = row.reduce((tall, step) => Math.max(tall, stepHeight(step, cardWidth)), 0);
-        // Give a decision row extra breathing room before its branch cards.
-        // The card itself keeps its 10px bottom margin; the remaining space
-        // lets the connector stem, horizontal rail, and child drops read cleanly.
+        // Match the larger vertical breathing room used by the live Playbook.
+        // The rail sits midway between the decision card and the branch cards.
         const nextRow = lane.rows?.[rowIndex + 1];
         const isDecisionBranch = row.length === 1 && !!row[0]?.decision && nextRow?.length > 1;
-        const gapAfter = isDecisionBranch ? 24 : 10;
+        const gapAfter = isDecisionBranch ? 40 : 10;
         const rowHeight = cardHeight + gapAfter;
         const layout = { row, rowIndex, y, cardWidth, cardHeight, rowHeight, gapAfter };
         y += rowHeight;
