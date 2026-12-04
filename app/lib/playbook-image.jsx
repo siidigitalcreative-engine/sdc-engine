@@ -194,10 +194,12 @@ export function buildPlaybookImage(payload = {}) {
       let h = lane.label ? 30 : 0;
       // A closed section is one strip, whatever is inside it.
       if (lane.folded) return Math.max(tall, h + STRIP_H + 10);
-      (lane.rows || []).forEach((row) => {
+      (lane.rows || []).forEach((row, ri) => {
         const cw = rowCardWidth(width, row.length);
-        // a row is as tall as its tallest card
-        h += row.reduce((t, step) => Math.max(t, stepHeight(step, cw)), 0) + 10;
+        // A decision followed by a multi-card row needs room for its branch connector.
+        const next = lane.rows[ri + 1] || [];
+        const branches = row.length === 1 && !!row[0]?.decision && next.length > 1;
+        h += row.reduce((t, step) => Math.max(t, stepHeight(step, cw)), 0) + 10 + (branches ? 26 : 0);
       });
       return Math.max(tall, h);
     }, 0);
@@ -502,18 +504,33 @@ export function buildPlaybookImage(payload = {}) {
       ) : null}
       {lane.folded ? foldedStrip(lane.folded, width) : (lane.rows || []).map((row, ri) => {
         const cw = rowCardWidth(width, row.length);
-        const last = ri === (lane.rows || []).length - 1;
-        /* The line runs to the next number, so it follows the row's height,
-           not the first card's: the card beside it may be the taller one. */
+        const rows = lane.rows || [];
+        const last = ri === rows.length - 1;
         const rowH = row.reduce((tall, step) => Math.max(tall, stepHeight(step, cw)), 0);
+        const next = rows[ri + 1] || [];
+        const branches = row.length === 1 && !!row[0]?.decision && next.length > 1;
+        const centers = next.map((_, k) => RAIL + k * (cw + ROW_GAP) + cw / 2);
+        const parentCenter = RAIL + cw / 2;
+        const connectorWidth = RAIL + next.length * cw + (next.length - 1) * ROW_GAP;
         return (
-          <div key={ri} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}>
-            {row.map((step, k) => (
-              <div key={k} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0, marginRight: k === row.length - 1 ? 0 : ROW_GAP }}>
-                {k === 0 ? rail(step, rowH, last) : null}
-                {stepCard(step, cw, k)}
-              </div>
-            ))}
+          <div key={ri} style={{ display: "flex", flexDirection: "column", flexShrink: 0, marginBottom: branches ? 0 : 0 }}>
+            <div style={{ display: "flex", alignItems: "flex-start", flexShrink: 0, position: "relative", paddingBottom: branches ? 26 : 0 }}>
+              {row.map((step, k) => (
+                <div key={k} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0, marginRight: k === row.length - 1 ? 0 : ROW_GAP }}>
+                  {k === 0 ? rail(step, rowH, last) : null}
+                  {stepCard(step, cw, k)}
+                </div>
+              ))}
+              {branches ? (
+                <svg width={connectorWidth} height="26" viewBox={`0 0 ${connectorWidth} 26`}
+                  style={{ position: "absolute", left: 0, top: rowH, overflow: "visible", pointerEvents: "none" }}>
+                  <path d={`M ${parentCenter} 0 V 12 M ${centers[0]} 12 H ${centers[centers.length - 1]}`}
+                    fill="none" stroke={GUIDE.decision} strokeWidth="2" strokeLinecap="round" />
+                  {centers.map((x, k) => <path key={k} d={`M ${x} 12 V 26`} fill="none" stroke={GUIDE.decision} strokeWidth="2" strokeLinecap="round" />)}
+                  <circle cx={parentCenter} cy="12" r="3" fill={GUIDE.decision} />
+                </svg>
+              ) : null}
+            </div>
           </div>
         );
       })}
