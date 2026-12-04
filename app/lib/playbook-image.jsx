@@ -582,7 +582,15 @@ export function buildPlaybookImage(payload = {}) {
         {lane.folded ? foldedStrip(lane.folded, width) : laneLayout.rows.map((rowLayout, ri) => {
           const row = rowLayout.row;
           return (
-            <div key={ri} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}>
+            <div key={ri} style={{
+              display: "flex",
+              alignItems: "flex-start",
+              flexShrink: 0,
+              // stepCard already contributes its 10px bottom margin.
+              // Add only the remaining row gap so rendered cards match the
+              // precomputed connector coordinates (including decision branches).
+              marginBottom: Math.max(0, rowLayout.gapAfter - 10),
+            }}>
               {row.map((step, k) => (
                 <div key={k} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0, marginRight: k === row.length - 1 ? 0 : ROW_GAP }}>
                   {k === 0 ? rail(step) : null}
