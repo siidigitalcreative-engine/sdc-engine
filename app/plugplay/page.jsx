@@ -944,7 +944,7 @@ function PlugPlayPageInner() {
             alongside: !!sec?.alongside,
             // Drawn as one closed strip instead of its cards.
             folded: away ? { count: lane.steps.length, reason: away } : null,
-            rows: rowsOf(lane.steps).map((row) => { n += 1; return row.map(({ item }, k) => {
+            rows: rowsOf(lane.steps).map((row, ri, allRows) => { n += 1; return row.map(({ item }, k) => {
               /* A card from a section this person may not read keeps its place
                  and its number in the picture, and says only that. */
               if (item.locked) {
@@ -1617,11 +1617,22 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
     return `${b ? `${a.getDate()}–${b.getDate()} ${MONTHS[b.getMonth()]}` : `${a.getDate()} ${MONTHS[a.getMonth()]}`} ${h.name}`;
   }).join(" · ");
 
-  const zone = (i) => {
+  const zone = (i, branchCount = 0) => {
     const on = dropAt === i;
     const style = dropStyle();
     return (
-      <div key={`z${i}`} style={{ height: on ? (style === "line" ? 26 : 44) : ROW_GAP, paddingLeft: 112, display: "flex", alignItems: "center", transition: "height .1s ease" }}>
+      <div key={`z${i}`} style={{ height: on ? (style === "line" ? 26 : 44) : ROW_GAP, paddingLeft: 112, position: "relative", display: "flex", alignItems: "center", transition: "height .1s ease" }}>
+        {flow.type === "guide" && branchCount > 0 && !on && (
+          <svg aria-hidden="true" viewBox="0 0 1000 18" preserveAspectRatio="none"
+            style={{ position: "absolute", left: 112, right: 0, top: 0, width: "calc(100% - 112px)", height: "100%", overflow: "visible", pointerEvents: "none" }}>
+            <path d="M 500 0 V 9" fill="none" stroke="#E0A93C" strokeWidth="2" strokeLinecap="round" />
+            {branchCount > 1 && <path d={`M ${500 / branchCount} 9 H ${1000 - 500 / branchCount}`} fill="none" stroke="#E0A93C" strokeWidth="2" strokeLinecap="round" />}
+            {Array.from({ length: branchCount }, (_, k) => {
+              const x = (k + 0.5) * 1000 / branchCount;
+              return <path key={k} d={`M ${x} 9 V 18`} fill="none" stroke="#E0A93C" strokeWidth="2" strokeLinecap="round" />;
+            })}
+          </svg>
+        )}
         {on && (style === "line"
           ? <span style={{ flex: "1 1 auto", height: 3, borderRadius: 3, background: "#E53E30", boxShadow: "0 0 12px rgba(229,62,48,.6)" }} />
           : <span className="flex-1 h-full flex items-center justify-center text-xs font-medium" style={{ border: "2px dashed #E53E30", borderRadius: 14, color: "#E53E30", background: "rgba(229,62,48,.07)" }}>Drop here</span>)}
@@ -2169,8 +2180,6 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                 {zone(lane.index + 1)}
                 {rowsOf(lane.steps).map((row, ri, allRows) => {
                   const fan = row.length > 1;
-                  const nextRow = allRows[ri + 1] || [];
-                  const branches = flow.type === "guide" && row.length === 1 && !!row[0].item.decision && nextRow.length > 1;
                   const line = (
                     <div className="tp-fan">
                       {row.map(({ item, index }) => (
@@ -2196,15 +2205,8 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                           {line}
                         </div>
                       ) : line}
-                      {branches && (
-                        <div aria-hidden="true" className="tp-branch-connector" style={{ height: 28, marginLeft: 48, marginRight: 0, position: "relative" }}>
-                          <svg viewBox="0 0 100 28" preserveAspectRatio="none" style={{ display: "block", width: "100%", height: "100%", overflow: "visible" }}>
-                            <path d={`M 50 0 V 12 M ${50 / nextRow.length} 12 H ${100 - 50 / nextRow.length}`} fill="none" stroke="#E0A93C" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
-                            {nextRow.map((_, k) => <path key={k} d={`M ${(k + 0.5) * 100 / nextRow.length} 12 V 28`} fill="none" stroke="#E0A93C" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />)}
-                          </svg>
-                        </div>
-                      )}
-                      {zone(row[row.length - 1].index + 1)}
+                      {zone(row[row.length - 1].index + 1,
+                        flow.type === "guide" ? (allRows[ri + 1]?.length || 0) : 0)}
                     </Fragment>
                   );
                 })}
