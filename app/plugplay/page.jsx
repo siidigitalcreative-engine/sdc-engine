@@ -2199,10 +2199,25 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                       {branches && (
                         <div aria-hidden="true" className="tp-branch-connector" style={{ height: 32, marginLeft: 48, marginRight: 0, position: "relative" }}>
                           <svg viewBox="0 0 100 32" preserveAspectRatio="none" style={{ display: "block", width: "100%", height: "100%", overflow: "visible" }}>
-                            {/* Extend the rail slightly past the row bounds and carry each
-                                child drop into the card's top border to avoid hairline gaps. */}
-                            <path d="M 50 0 V 12 M -0.5 12 H 100.5" fill="none" stroke="#E0A93C" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
-                            {nextRow.map((_, k) => <path key={k} d={`M ${(k + 0.5) * 100 / nextRow.length} 12 V 32`} fill="none" stroke="#E0A93C" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />)}
+                            {/* The branch rail begins and ends at the child-drop
+                                centerlines, forming a clean workflow connector. */}
+                            <path
+                              d={`M 50 0 V 12 M ${50 / nextRow.length} 12 H ${100 - 50 / nextRow.length}`}
+                              fill="none"
+                              stroke="#E0A93C"
+                              strokeWidth="1.8"
+                              vectorEffect="non-scaling-stroke"
+                            />
+                            {nextRow.map((_, k) => (
+                              <path
+                                key={k}
+                                d={`M ${(k + 0.5) * 100 / nextRow.length} 12 V 32`}
+                                fill="none"
+                                stroke="#E0A93C"
+                                strokeWidth="1.8"
+                                vectorEffect="non-scaling-stroke"
+                              />
+                            ))}
                           </svg>
                         </div>
                       )}
