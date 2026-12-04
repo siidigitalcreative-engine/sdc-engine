@@ -519,38 +519,27 @@ export function buildPlaybookImage(payload = {}) {
 
   const guideRail = (step) => {
     const accent = step.decision ? GUIDE.decision : GUIDE.step;
-    const markerText = String(step.no ?? "");
-    // Keep every label centered in the same 24px square. Slightly reduce the
-    // type only when a longer number needs the room.
-    const markerFontSize = markerText.length <= 2 ? 12
-      : Math.max(7, Math.min(11, 22 / (markerText.length * 0.58)));
     return (
       <div style={{
         display: "flex", alignItems: "center", justifyContent: "center",
-        width: RAIL, height: 30, flexShrink: 0, position: "relative", zIndex: 3,
+        width: RAIL, height: DOT, flexShrink: 0, position: "relative", zIndex: 3,
       }}>
         {step.decision ? (
-          /* Keep the label in a full-size, centered counter-rotated box. This
-             avoids baseline drift and keeps one-, two- and longer-digit labels
-             aligned consistently as the playbook grows. */
           <div style={{
-            display: "flex", alignItems: "center", justifyContent: "center",
-            width: 30, height: 30, flexShrink: 0,
+            position: "relative", display: "flex", alignItems: "center", justifyContent: "center",
+            width: 22, height: 22, boxSizing: "border-box", flexShrink: 0,
+            transform: "rotate(45deg)", borderRadius: 4,
+            backgroundColor: C.card, border: `2px solid ${accent}`,
           }}>
             <div style={{
+              position: "absolute", inset: 0,
               display: "flex", alignItems: "center", justifyContent: "center",
-              width: 24, height: 24, boxSizing: "border-box", flexShrink: 0,
-              transform: "rotate(45deg)", borderRadius: 5,
-              backgroundColor: C.card, border: `2px solid ${accent}`,
-            }}>
-              <span style={{
-                display: "flex", alignItems: "center", justifyContent: "center",
-                width: 20, height: 20, flexShrink: 0,
-                transform: "rotate(-45deg)",
-                color: accent, fontSize: markerFontSize, fontWeight: 600,
-                lineHeight: "16px", textAlign: "center", whiteSpace: "nowrap",
-              }}>{markerText}</span>
-            </div>
+              width: "100%", height: "100%", boxSizing: "border-box",
+              transform: "rotate(-45deg)", textAlign: "center", lineHeight: 1,
+              fontSize: String(step.no || "").length > 2 ? 8 : String(step.no || "").length > 1 ? 10 : 11,
+              fontWeight: 700, fontVariantNumeric: "tabular-nums",
+              whiteSpace: "nowrap", color: accent,
+            }}>{step.no || ""}</div>
           </div>
         ) : (
           <div style={{
