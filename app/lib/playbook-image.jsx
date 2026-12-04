@@ -522,25 +522,28 @@ export function buildPlaybookImage(payload = {}) {
     return (
       <div style={{
         display: "flex", alignItems: "center", justifyContent: "center",
-        width: RAIL, height: DOT, flexShrink: 0, position: "relative", zIndex: 3,
+        width: RAIL, height: 30, flexShrink: 0, position: "relative", zIndex: 3,
       }}>
         {step.decision ? (
+          /* Match the live Playbook marker exactly: a 30px centering wrapper
+             around a 24px diamond, with a 12px semibold numeral. */
           <div style={{
-            position: "relative", display: "flex", alignItems: "center", justifyContent: "center",
-            width: 22, height: 22, boxSizing: "border-box", flexShrink: 0,
-            transform: "rotate(45deg)", borderRadius: 4,
-            backgroundColor: C.card, border: `2px solid ${accent}`,
+            display: "flex", alignItems: "center", justifyContent: "center",
+            width: 30, height: 30, flexShrink: 0,
           }}>
             <div style={{
-              position: "absolute", inset: 0,
               display: "flex", alignItems: "center", justifyContent: "center",
-              width: "100%", height: "100%", boxSizing: "border-box",
-              transform: "rotate(-45deg)", textAlign: "center", lineHeight: 1,
-              fontSize: 11, fontWeight: 700, color: accent,
-              /* Optical correction: the numeral's font box sits slightly high
-                 even when the flex box is mathematically centered. */
-              paddingTop: 1, 
-            }}>{step.no || ""}</div>
+              width: 24, height: 24, boxSizing: "border-box", flexShrink: 0,
+              transform: "rotate(45deg)", borderRadius: 5,
+              backgroundColor: C.card, border: `2px solid ${accent}`,
+              color: accent, fontSize: 12, fontWeight: 600,
+            }}>
+              <div style={{
+                display: "flex", alignItems: "center", justifyContent: "center",
+                width: "100%", height: "100%", boxSizing: "border-box",
+                transform: "rotate(-45deg)", textAlign: "center", lineHeight: 1,
+              }}>{step.no || ""}</div>
+            </div>
           </div>
         ) : (
           <div style={{
