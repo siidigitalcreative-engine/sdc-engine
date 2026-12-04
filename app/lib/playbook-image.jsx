@@ -266,9 +266,13 @@ export function buildPlaybookImage(payload = {}) {
           const branchRight = branchLeft
             + nextRow.cardWidth * nextRow.row.length
             + ROW_GAP * (nextRow.row.length - 1);
-          const path = `M ${parentCenter} ${parentBottom} V ${branchY} H ${branchRight} M ${branchLeft} ${branchY} H ${parentCenter}`;
+          // Overlap the outer card edges by 2px so antialiasing cannot leave
+          // a visible hairline gap at either end of the horizontal branch rail.
+          const path = `M ${parentCenter} ${parentBottom - 1} V ${branchY} H ${branchRight + 2} M ${branchLeft - 2} ${branchY} H ${parentCenter}`;
           centers.forEach((center) => {
-            decisionBranches.push(`M ${center} ${branchY} V ${childTop}`);
+            // Carry each child drop 2px into the card border for a visibly
+            // continuous connection at the top edge.
+            decisionBranches.push(`M ${center} ${branchY} V ${childTop + 2}`);
           });
           decisionBranches.push(path);
         }
