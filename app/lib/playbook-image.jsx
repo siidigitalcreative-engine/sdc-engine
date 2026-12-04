@@ -207,8 +207,13 @@ export function buildPlaybookImage(payload = {}) {
       const rows = (lane.rows || []).map((row, rowIndex) => {
         const cardWidth = rowCardWidth(width, row.length);
         const cardHeight = row.reduce((tall, step) => Math.max(tall, stepHeight(step, cardWidth)), 0);
-        const rowHeight = cardHeight + 10; // each card's bottom margin
-        const layout = { row, rowIndex, y, cardWidth, cardHeight, rowHeight };
+        // Preserve the larger breathing room used by the live Playbook
+        // between a decision card and its branch cards.
+        const nextRow = lane.rows?.[rowIndex + 1];
+        const isDecisionBranch = row.length === 1 && !!row[0]?.decision && nextRow?.length > 1;
+        const gapAfter = isDecisionBranch ? 40 : 10;
+        const rowHeight = cardHeight + gapAfter;
+        const layout = { row, rowIndex, y, cardWidth, cardHeight, rowHeight, gapAfter };
         y += rowHeight;
         return layout;
       });
@@ -254,12 +259,14 @@ export function buildPlaybookImage(payload = {}) {
           ));
           const parentCenter = laneX + RAIL + stageLayout.width / 2;
           const parentBottom = laneY + rowLayout.y + stepHeight(decisionStep, rowLayout.cardWidth);
-          const branchY = laneY + nextRow.y - 5;
+          const branchGap = rowLayout.gapAfter || 10;
+          const branchY = parentBottom + branchGap / 2;
           const childTop = laneY + nextRow.y;
-          let path = `M ${parentCenter} ${parentBottom} V ${branchY} H ${centers[centers.length - 1]}`;
-          if (centers.length > 1) path = `M ${parentCenter} ${parentBottom} V ${branchY} H ${centers[0]} H ${centers[centers.length - 1]}`;
+          // Draw a single parent stem and a rail that spans only the child
+          // centerlines. Drops overlap the card edge slightly to avoid seams.
+          const path = `M ${parentCenter} ${parentBottom - 1} V ${branchY} M ${centers[0]} ${branchY} H ${centers[centers.length - 1]}`;
           centers.forEach((center) => {
-            decisionBranches.push(`M ${center} ${branchY} V ${childTop}`);
+            decisionBranches.push(`M ${center} ${branchY} V ${childTop + 2}`);
           });
           decisionBranches.push(path);
         }
@@ -327,7 +334,7 @@ export function buildPlaybookImage(payload = {}) {
     const pics = imageLayout(step, inner);
     return (
       <div key={key} style={{
-        display: "flex", flexDirection: "column", width, marginBottom: 10, flexShrink: 0,
+        display: "flex", flexDirection: "column", width, boxSizing: "border-box", marginBottom: 10, flexShrink: 0,
         border: decision ? "1px dashed #E0A93C" : "1px solid #2E2B35", borderRadius: 14,
         backgroundColor: decision ? GUIDE.decisionCard : "#1B191F",
         paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 12,
@@ -401,7 +408,7 @@ export function buildPlaybookImage(payload = {}) {
     const inner = width - 28;
     return (
       <div key={key} style={{
-        display: "flex", flexDirection: "column", width, marginBottom: 10, flexShrink: 0,
+        display: "flex", flexDirection: "column", width, boxSizing: "border-box", marginBottom: 10, flexShrink: 0,
         border: "1px solid #2E2B35", borderRadius: 14, backgroundColor: "#1B191F",
         paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 12,
       }}>
@@ -581,7 +588,12 @@ export function buildPlaybookImage(payload = {}) {
         {lane.folded ? foldedStrip(lane.folded, width) : laneLayout.rows.map((rowLayout, ri) => {
           const row = rowLayout.row;
           return (
-            <div key={ri} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}>
+            <div key={ri} style={{
+              display: "flex", alignItems: "flex-start", flexShrink: 0,
+              // stepCard contributes its 10px bottom margin; add only the
+              // remaining part of the precomputed row gap.
+              marginBottom: Math.max(0, rowLayout.gapAfter - 10),
+            }}>
               {row.map((step, k) => (
                 <div key={k} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0, marginRight: k === row.length - 1 ? 0 : ROW_GAP }}>
                   {k === 0 ? rail(step) : null}
