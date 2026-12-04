@@ -266,12 +266,13 @@ export function buildPlaybookImage(payload = {}) {
           const branchRight = branchLeft
             + nextRow.cardWidth * nextRow.row.length
             + ROW_GAP * (nextRow.row.length - 1);
-          // Overlap the outer card edges by 2px so antialiasing cannot leave
-          // a visible hairline gap at either end of the horizontal branch rail.
-          const path = `M ${parentCenter} ${parentBottom - 1} V ${branchY} H ${branchRight + 2} M ${branchLeft - 2} ${branchY} H ${parentCenter}`;
+          // The horizontal rail ends exactly at the first and last child
+          // centerlines. Each vertical drop continues from that endpoint into
+          // its card border, so the connector reads as one workflow branch.
+          const firstChildCenter = centers[0];
+          const lastChildCenter = centers[centers.length - 1];
+          const path = `M ${parentCenter} ${parentBottom - 1} V ${branchY} M ${firstChildCenter} ${branchY} H ${lastChildCenter}`;
           centers.forEach((center) => {
-            // Carry each child drop 2px into the card border for a visibly
-            // continuous connection at the top edge.
             decisionBranches.push(`M ${center} ${branchY} V ${childTop + 2}`);
           });
           decisionBranches.push(path);
