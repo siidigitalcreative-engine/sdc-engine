@@ -179,53 +179,72 @@ export function buildPlaybookImage(payload = {}) {
 
   /* ---- height ---- */
   const titleLines = linesFor(flow.name || "Playbook", 30, contentW);
-  let H = PAD;
-  H += titleLines * 38 + 6 + 18;                    // title and the detail line
-  if (flow.desc) H += linesFor(flow.desc, 13, contentW) * 19 + 14;
-  // The products this playbook covers, as a wrapped row of codes.
+  // The products this playbook covers, when it covers any.
   const skus = flow.skus || [];
-  if (skus.length) H += 12 + chipRows(skus.map((s) => s.sku), contentW) * (CHIP_H + CHIP_GAP) - CHIP_GAP;
-  H += 10;
 
-  const stageHeights = stages.map((stage) => {
+  /* Work out each lane's exact vertical layout once. The same measurements
+     drive both the cards and the connector rail, so a label, folded section,
+     or branch gap cannot make the rail drift away from its numbered markers. */
+  const stageLayouts = stages.map((stage, stageIndex) => {
     const lanes = stage.lanes || [];
     const fanned = lanes.length > 1;
     const width = laneWidth(lanes.length);
-    const tallest = lanes.reduce((tall, lane) => {
-      let h = lane.label ? 30 : 0;
-      // A closed section is one strip, whatever is inside it.
-      if (lane.folded) return Math.max(tall, h + STRIP_H + 10);
-      (lane.rows || []).forEach((row) => {
-        const cw = rowCardWidth(width, row.length);
-        // a row is as tall as its tallest card
-        h += row.reduce((t, step) => Math.max(t, stepHeight(step, cw)), 0) + 10;
+    const laneLayouts = lanes.map((lane, laneIndex) => {
+      const labelHeight = lane.label ? 30 : 0;
+      if (lane.folded) {
+        return {
+          lane, laneIndex, labelHeight, folded: true,
+          rows: [], height: labelHeight + STRIP_H + 10,
+        };
+      }
+
+      let y = labelHeight;
+      const rows = (lane.rows || []).map((row, rowIndex) => {
+        const cardWidth = rowCardWidth(width, row.length);
+        const rowHeight = row.reduce((tall, step) => Math.max(tall, stepHeight(step, cardWidth)), 0) + 10; // card bottom margin
+        const connectorHeight = rowIndex > 0 && row[0]?.guide ? 18 : 0;
+        y += connectorHeight;
+        const layout = { row, rowIndex, y, height: rowHeight, connectorHeight };
+        y += rowHeight;
+        return layout;
       });
-      return Math.max(tall, h);
-    }, 0);
-    const own = fanned ? tallest + BAND_PAD * 2 : tallest;
-    return { height: own, fanned, width, tallest };
+      return { lane, laneIndex, labelHeight, folded: false, rows, height: y };
+    });
+
+    const contentHeight = laneLayouts.reduce((tall, lane) => Math.max(tall, lane.height), 0);
+    const height = contentHeight + (fanned ? BAND_PAD * 2 : 0);
+    return { stage, stageIndex, lanes: laneLayouts, fanned, width, contentHeight, height };
   });
-  stageHeights.forEach((s) => { H += s.height + 18; });
+
+  let H = PAD;
+  H += titleLines * 38 + 6 + 18;                    // title and the detail line
+  if (flow.desc) H += linesFor(flow.desc, 13, contentW) * 19 + 14;
+  if (skus.length) H += 12 + chipRows(skus.map((s) => s.sku), contentW) * (CHIP_H + CHIP_GAP) - CHIP_GAP;
+  H += 10;
+  stageLayouts.forEach(({ height }) => { H += height + 18; });
   H += PAD - 18;
 
-  /* One continuous connector path links every numbered marker in visual
-     sequence. It sits behind cards and section strips, so labels and folded
-     or locked sections never interrupt the numbered flow. */
+  /* One continuous, orthogonal rail connects every visible numbered marker.
+     Section labels and folded/locked strips occupy the card column, not this
+     left rail, so the path remains visible while passing through them. */
   const connectorMarkers = [];
   let stageY = 0;
-  stages.forEach((stage, si) => {
-    const layout = stageHeights[si];
-    const lanes = stage.lanes || [];
-    const fanned = lanes.length > 1;
-    lanes.forEach((lane, li) => {
-      if (lane.folded) return;
-      const laneOffsetX = (fanned ? BAND_PAD : 0) + li * (layout.width + RAIL + LANE_GAP);
-      let rowY = stageY + (fanned ? BAND_PAD : 0) + (lane.label ? 30 : 0);
-      (lane.rows || []).forEach((row) => {
-        const cw = rowCardWidth(layout.width, row.length);
-        const rowH = row.reduce((tall, step) => Math.max(tall, stepHeight(step, cw)), 0);
-        if (row.length) connectorMarkers.push({ x: laneOffsetX + RAIL / 2, y: rowY + DOT / 2 });
-        rowY += rowH + 10;
+  stageLayouts.forEach((layout) => {
+    layout.lanes.forEach((laneLayout) => {
+      if (laneLayout.folded) return;
+      const laneOffsetX = (layout.fanned ? BAND_PAD : 0)
+        + laneLayout.laneIndex * (layout.width + RAIL + LANE_GAP);
+      laneLayout.rows.forEach((rowLayout) => {
+        if (!rowLayout.row.length) return;
+        connectorMarkers.push({
+          x: laneOffsetX + RAIL / 2,
+          y: stageY + (layout.fanned ? BAND_PAD : 0) + rowLayout.y + DOT / 2,
+          stageIndex: layout.stageIndex,
+          stageTop: stageY,
+          stageBottom: stageY + layout.height,
+          laneIndex: laneLayout.laneIndex,
+          fanned: layout.fanned,
+        });
       });
     });
     stageY += layout.height + 18;
@@ -233,10 +252,19 @@ export function buildPlaybookImage(payload = {}) {
 
   const connectorPath = connectorMarkers.slice(1).reduce((path, point, index) => {
     const previous = connectorMarkers[index];
-    const midY = previous.y + (point.y - previous.y) / 2;
-    return `${path} V ${midY} H ${point.x} V ${point.y}`;
+    if (previous.stageIndex !== point.stageIndex) {
+      // Use the open gap between stages for a horizontal change of lane.
+      const routeY = previous.stageBottom + 9;
+      return `${path} V ${routeY} H ${point.x} V ${point.y}`;
+    }
+    if (previous.laneIndex !== point.laneIndex) {
+      // Parallel lanes meet in the clear top gutter of their shared stage.
+      const routeY = point.stageTop + 6;
+      return `${path} V ${routeY} H ${point.x} V ${point.y}`;
+    }
+    return `${path} V ${point.y}`;
   }, connectorMarkers.length ? `M ${connectorMarkers[0].x} ${connectorMarkers[0].y}` : "");
-  const connectorHeight = stageHeights.reduce((sum, stage) => sum + stage.height + 18, 0);
+  const connectorHeight = stageLayouts.reduce((sum, stage) => sum + stage.height + 18, 0);
 
   /* ---- drawing ---- */
   const chip = (text, color, soft, key) => (
@@ -514,7 +542,7 @@ export function buildPlaybookImage(payload = {}) {
   };
 
   const laneBlock = (lane, width, key) => (
-    <div key={key} style={{ display: "flex", flexDirection: "column", width: width + RAIL, flexShrink: 0 }}>
+    <div key={key} style={{ display: "flex", flexDirection: "column", width: width + RAIL, flexShrink: 0, position: "relative", zIndex: 2 }}>
       {lane.label ? (
         <div style={{ display: "flex", alignItems: "center", height: 30, paddingLeft: RAIL }}>
           {lane.color ? (
@@ -599,21 +627,18 @@ export function buildPlaybookImage(payload = {}) {
             width={contentW}
             height={connectorHeight}
             viewBox={`0 0 ${contentW} ${connectorHeight}`}
-            style={{ position: "absolute", left: 0, top: 0, overflow: "visible", pointerEvents: "none" }}
+            style={{ position: "absolute", left: 0, top: 0, zIndex: 1, overflow: "visible", pointerEvents: "none" }}
           >
-            <path d={connectorPath} fill="none" stroke={C.border} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            <path d={connectorPath} fill="none" stroke={flow.type === "guide" ? GUIDE.step : C.border} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         ) : null}
-        {stages.map((stage, si) => {
-          const lanes = stage.lanes || [];
-          const fanned = lanes.length > 1;
-          const width = laneWidth(lanes.length);
-
+        {stageLayouts.map((stageLayout, si) => {
+          const { lanes, fanned, width } = stageLayout;
           const row = (
             <div style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}>
-              {lanes.map((lane, li) => (
+              {lanes.map((laneLayout, li) => (
                 <div key={li} style={{ display: "flex", flexShrink: 0, marginRight: li === lanes.length - 1 ? 0 : LANE_GAP }}>
-                  {laneBlock(lane, width, li)}
+                  {laneBlock(laneLayout.lane, width, li)}
                 </div>
               ))}
             </div>
@@ -628,7 +653,7 @@ export function buildPlaybookImage(payload = {}) {
               <div style={{
                 display: "flex", flexDirection: "column", flexShrink: 0,
                 border: "1px dashed " + C.bandBorder, borderRadius: 18, backgroundColor: C.band,
-                padding: BAND_PAD,
+                padding: BAND_PAD, position: "relative", zIndex: 0,
               }}>
                 {row}
               </div>
