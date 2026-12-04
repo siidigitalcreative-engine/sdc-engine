@@ -1851,22 +1851,22 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
             <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
               {decision ? (() => {
                 const digits = String(num ?? "").length;
+                // Keep every marker centred on the same 30px rail point. Only
+                // the diamond's width grows for multi-digit numbers; SVG text
+                // anchoring avoids font-baseline drift (notably with 4, 7, etc.).
                 const diamondSize = Math.max(22, 14 + digits * 7);
-                const numberSize = Math.min(11, Math.max(7, (diamondSize - 8) / Math.max(1, digits * 0.62)));
+                const numberSize = Math.min(11, Math.max(7, 11 - Math.max(0, digits - 1) * 2));
+                const diamondInset = (30 - diamondSize) / 2;
                 return (
-                  <span className="relative flex items-center justify-center shrink-0" style={{ height: 30, width: 30, boxSizing: "border-box" }}>
-                    {/* The diamond and its number are separate layers. The square rotates; the text does not. */}
-                    <span aria-hidden="true" className="absolute" style={{
-                      left: "50%", top: "50%", width: diamondSize, height: diamondSize,
-                      boxSizing: "border-box", transform: "translate(-50%, -50%) rotate(45deg)",
-                      borderRadius: 4, background: "var(--card)", border: `2px solid ${accent}`,
-                    }} />
-                    <span style={{
-                      position: "relative", zIndex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-                      width: 30, height: 30, fontSize: numberSize, fontWeight: 700, lineHeight: 1,
-                      fontVariantNumeric: "tabular-nums", textAlign: "center", whiteSpace: "nowrap", color: accent,
-                    }}>{num}</span>
-                  </span>
+                  <svg aria-hidden="true" width="30" height="30" viewBox="0 0 30 30"
+                    className="shrink-0" style={{ display: "block", overflow: "visible", flex: "none" }}>
+                    <rect x={diamondInset} y={diamondInset} width={diamondSize} height={diamondSize}
+                      rx="3.5" fill="var(--card)" stroke={accent} strokeWidth="2"
+                      transform="rotate(45 15 15)" />
+                    <text x="15" y="15" textAnchor="middle" dominantBaseline="central"
+                      fill={accent} fontSize={numberSize} fontWeight="700"
+                      fontFamily="inherit" fontVariant="tabular-nums">{num}</text>
+                  </svg>
                 );
               })() : (
                 <span className="rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
