@@ -207,13 +207,8 @@ export function buildPlaybookImage(payload = {}) {
       const rows = (lane.rows || []).map((row, rowIndex) => {
         const cardWidth = rowCardWidth(width, row.length);
         const cardHeight = row.reduce((tall, step) => Math.max(tall, stepHeight(step, cardWidth)), 0);
-        // Match the larger vertical breathing room used by the live Playbook.
-        // The rail sits midway between the decision card and the branch cards.
-        const nextRow = lane.rows?.[rowIndex + 1];
-        const isDecisionBranch = row.length === 1 && !!row[0]?.decision && nextRow?.length > 1;
-        const gapAfter = isDecisionBranch ? 40 : 10;
-        const rowHeight = cardHeight + gapAfter;
-        const layout = { row, rowIndex, y, cardWidth, cardHeight, rowHeight, gapAfter };
+        const rowHeight = cardHeight + 10; // each card's bottom margin
+        const layout = { row, rowIndex, y, cardWidth, cardHeight, rowHeight };
         y += rowHeight;
         return layout;
       });
@@ -259,21 +254,12 @@ export function buildPlaybookImage(payload = {}) {
           ));
           const parentCenter = laneX + RAIL + stageLayout.width / 2;
           const parentBottom = laneY + rowLayout.y + stepHeight(decisionStep, rowLayout.cardWidth);
-          const branchGap = rowLayout.gapAfter || 10;
-          const branchY = parentBottom + branchGap / 2;
+          const branchY = laneY + nextRow.y - 5;
           const childTop = laneY + nextRow.y;
-          const branchLeft = laneX + RAIL;
-          const branchRight = branchLeft
-            + nextRow.cardWidth * nextRow.row.length
-            + ROW_GAP * (nextRow.row.length - 1);
-          // The horizontal rail ends exactly at the first and last child
-          // centerlines. Each vertical drop continues from that endpoint into
-          // its card border, so the connector reads as one workflow branch.
-          const firstChildCenter = centers[0];
-          const lastChildCenter = centers[centers.length - 1];
-          const path = `M ${parentCenter} ${parentBottom - 1} V ${branchY} M ${firstChildCenter} ${branchY} H ${lastChildCenter}`;
+          let path = `M ${parentCenter} ${parentBottom} V ${branchY} H ${centers[centers.length - 1]}`;
+          if (centers.length > 1) path = `M ${parentCenter} ${parentBottom} V ${branchY} H ${centers[0]} H ${centers[centers.length - 1]}`;
           centers.forEach((center) => {
-            decisionBranches.push(`M ${center} ${branchY} V ${childTop + 2}`);
+            decisionBranches.push(`M ${center} ${branchY} V ${childTop}`);
           });
           decisionBranches.push(path);
         }
@@ -415,7 +401,7 @@ export function buildPlaybookImage(payload = {}) {
     const inner = width - 28;
     return (
       <div key={key} style={{
-        display: "flex", flexDirection: "column", width, boxSizing: "border-box", marginBottom: 10, flexShrink: 0,
+        display: "flex", flexDirection: "column", width, marginBottom: 10, flexShrink: 0,
         border: "1px solid #2E2B35", borderRadius: 14, backgroundColor: "#1B191F",
         paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 12,
       }}>
@@ -533,7 +519,12 @@ export function buildPlaybookImage(payload = {}) {
       }}>
         {step.decision ? (
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 20, height: 20, transform: "rotate(45deg)", borderRadius: 4, backgroundColor: C.card, border: `2px solid ${accent}` }}>
-            <div style={{ display: "flex", transform: "rotate(-45deg)", fontSize: 11, fontWeight: 700, color: accent }}>{step.no || ""}</div>
+            <div style={{
+              display: "flex", alignItems: "center", justifyContent: "center",
+              width: 20, height: 20, flexShrink: 0,
+              transform: "rotate(-45deg)", textAlign: "center", lineHeight: "20px",
+              fontSize: 11, fontWeight: 700, color: accent,
+            }}>{step.no || ""}</div>
           </div>
         ) : (
           <div style={{
@@ -590,15 +581,7 @@ export function buildPlaybookImage(payload = {}) {
         {lane.folded ? foldedStrip(lane.folded, width) : laneLayout.rows.map((rowLayout, ri) => {
           const row = rowLayout.row;
           return (
-            <div key={ri} style={{
-              display: "flex",
-              alignItems: "flex-start",
-              flexShrink: 0,
-              // stepCard already contributes its 10px bottom margin.
-              // Add only the remaining row gap so rendered cards match the
-              // precomputed connector coordinates (including decision branches).
-              marginBottom: Math.max(0, rowLayout.gapAfter - 10),
-            }}>
+            <div key={ri} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}>
               {row.map((step, k) => (
                 <div key={k} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0, marginRight: k === row.length - 1 ? 0 : ROW_GAP }}>
                   {k === 0 ? rail(step) : null}
