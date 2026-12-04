@@ -104,6 +104,11 @@ export async function getPublicPlaybook(token, view) {
             no: k === 0 ? at : null,
             title: item.title,
             desc: item.desc || "",
+            ...(flow.type === "guide" ? {
+              guide: true, decision: !!item.decision, notes: item.notes || "",
+              images: (item.images || []).map((im) => ({ url: im.url, caption: im.caption || "" })),
+              links: (item.links || []).map((l) => ({ label: l.label, url: l.url })),
+            } : {}),
             priority: PRI[item.priority] ? item.priority : "",
             priorityName: PRI[item.priority]?.name || "",
             priorityColor: PRI[item.priority]?.color || "",
@@ -139,6 +144,7 @@ export async function getPublicPlaybook(token, view) {
 
   return {
     name: flow.name,
+    type: flow.type || "playbook",
     desc: flow.desc || "",
     // The products this playbook covers, when it covers any.
     skus: flow.tracksSkus ? (flow.skus || []).map((x) => ({ sku: x.sku, name: x.name || "" })) : [],
