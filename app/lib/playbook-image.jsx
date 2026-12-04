@@ -262,8 +262,11 @@ export function buildPlaybookImage(payload = {}) {
           const branchGap = rowLayout.gapAfter || 10;
           const branchY = parentBottom + branchGap / 2;
           const childTop = laneY + nextRow.y;
-          let path = `M ${parentCenter} ${parentBottom} V ${branchY} H ${centers[centers.length - 1]}`;
-          if (centers.length > 1) path = `M ${parentCenter} ${parentBottom} V ${branchY} H ${centers[0]} H ${centers[centers.length - 1]}`;
+          const branchLeft = laneX + RAIL;
+          const branchRight = branchLeft
+            + nextRow.cardWidth * nextRow.row.length
+            + ROW_GAP * (nextRow.row.length - 1);
+          const path = `M ${parentCenter} ${parentBottom} V ${branchY} H ${branchRight} M ${branchLeft} ${branchY} H ${parentCenter}`;
           centers.forEach((center) => {
             decisionBranches.push(`M ${center} ${branchY} V ${childTop}`);
           });
@@ -407,7 +410,7 @@ export function buildPlaybookImage(payload = {}) {
     const inner = width - 28;
     return (
       <div key={key} style={{
-        display: "flex", flexDirection: "column", width, marginBottom: 10, flexShrink: 0,
+        display: "flex", flexDirection: "column", width, boxSizing: "border-box", marginBottom: 10, flexShrink: 0,
         border: "1px solid #2E2B35", borderRadius: 14, backgroundColor: "#1B191F",
         paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 12,
       }}>
