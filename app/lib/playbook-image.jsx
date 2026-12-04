@@ -525,11 +525,17 @@ export function buildPlaybookImage(payload = {}) {
         width: RAIL, height: DOT, flexShrink: 0, position: "relative", zIndex: 3,
       }}>
         {step.decision ? (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 20, height: 20, transform: "rotate(45deg)", borderRadius: 4, backgroundColor: C.card, border: `2px solid ${accent}` }}>
+          <div style={{
+            position: "relative", display: "flex", alignItems: "center", justifyContent: "center",
+            width: 22, height: 22, boxSizing: "border-box", flexShrink: 0,
+            transform: "rotate(45deg)", borderRadius: 4,
+            backgroundColor: C.card, border: `2px solid ${accent}`,
+          }}>
             <div style={{
+              position: "absolute", inset: 0,
               display: "flex", alignItems: "center", justifyContent: "center",
-              width: 20, height: 20, flexShrink: 0,
-              transform: "rotate(-45deg)", textAlign: "center", lineHeight: "20px",
+              width: "100%", height: "100%", boxSizing: "border-box",
+              transform: "rotate(-45deg)", textAlign: "center", lineHeight: 1,
               fontSize: 11, fontWeight: 700, color: accent,
             }}>{step.no || ""}</div>
           </div>
