@@ -1617,11 +1617,11 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
     return `${b ? `${a.getDate()}–${b.getDate()} ${MONTHS[b.getMonth()]}` : `${a.getDate()} ${MONTHS[a.getMonth()]}`} ${h.name}`;
   }).join(" · ");
 
-  const zone = (i) => {
+  const zone = (i, idleHeight = ROW_GAP) => {
     const on = dropAt === i;
     const style = dropStyle();
     return (
-      <div key={`z${i}`} style={{ height: on ? (style === "line" ? 26 : 44) : ROW_GAP, paddingLeft: 112, display: "flex", alignItems: "center", transition: "height .1s ease" }}>
+      <div key={`z${i}`} style={{ height: on ? (style === "line" ? 26 : 44) : idleHeight, paddingLeft: 112, display: "flex", alignItems: "center", transition: "height .1s ease" }}>
         {on && (style === "line"
           ? <span style={{ flex: "1 1 auto", height: 3, borderRadius: 3, background: "#E53E30", boxShadow: "0 0 12px rgba(229,62,48,.6)" }} />
           : <span className="flex-1 h-full flex items-center justify-center text-xs font-medium" style={{ border: "2px dashed #E53E30", borderRadius: 14, color: "#E53E30", background: "rgba(229,62,48,.07)" }}>Drop here</span>)}
@@ -2221,7 +2221,11 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                           </svg>
                         </div>
                       )}
-                      {zone(row[row.length - 1].index + 1)}
+                      {/* The decision connector already occupies the full
+                          gap to its branch cards. Do not add the normal 18px
+                          row spacer after it; keep the drop target expandable
+                          while dragging. */}
+                      {zone(row[row.length - 1].index + 1, branches ? 0 : ROW_GAP)}
                     </Fragment>
                   );
                 })}
