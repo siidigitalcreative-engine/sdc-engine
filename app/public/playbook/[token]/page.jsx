@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Check, ChevronDown, ChevronRight, Clock, Lock, Puzzle } from "lucide-react";
 
@@ -55,23 +55,6 @@ function Card({ step, subtasksOpen }) {
   const [open, setOpen] = useState(!!subtasksOpen);
   const subDone = (step.subtasks || []).filter((t) => t.done).length;
   const pct = step.subtasks?.length ? Math.round((subDone / step.subtasks.length) * 100) : null;
-
-  if (step.guide) {
-    const accent = step.decision ? "#E0A93C" : "#F0784B";
-    return (
-      <div className="rounded-2xl px-4 py-3.5" style={{ background: C.card, border: step.decision ? `1px solid ${accent}` : `1px solid ${C.border}`, ...(step.decision ? { background: "rgba(224,169,60,.07)" } : {}) }}>
-        <div className="flex items-center gap-2 mb-2">
-          <Chip color={accent} soft={step.decision ? "rgba(224,169,60,.15)" : C.col}>{step.decision ? "Decision" : "Step"}</Chip>
-        </div>
-        <p className="text-[15px] font-semibold leading-snug" style={{ color: C.text }}>{step.title || "Untitled card"}</p>
-        {step.desc && <p className="text-[13px] leading-relaxed mt-1.5 whitespace-pre-wrap" style={{ color: C.text2 }}>{step.desc}</p>}
-        {step.notes && <p className="text-[13px] leading-relaxed mt-2.5 rounded-xl px-3 py-2.5 whitespace-pre-wrap" style={{ background: C.col, color: C.text2 }}>{step.notes}</p>}
-        {step.images?.length > 0 && <div className="grid gap-2.5 mt-3" style={{ gridTemplateColumns: `repeat(${Math.min(step.images.length, 3)}, minmax(0, 1fr))` }}>{step.images.map((im, i) => <a key={i} href={im.url} target="_blank" rel="noopener noreferrer" className="block rounded-xl overflow-hidden" style={{ background: C.col, border: `1px solid ${C.border}` }}><img src={im.url} alt={im.caption || ""} loading="lazy" style={{ width: "100%", maxHeight: 260, objectFit: "cover", display: "block" }} />{im.caption && <span className="block px-2.5 py-1.5 text-xs" style={{ color: C.muted }}>{im.caption}</span>}</a>)}</div>}
-        {step.tools?.length > 0 && <div className="flex items-center gap-1.5 flex-wrap mt-3">{step.tools.map((t, i) => <ToolChip key={i} tool={t} />)}</div>}
-        {step.links?.length > 0 && <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-3">{step.links.map((l, i) => <a key={i} href={l.url} target="_blank" rel="noopener noreferrer" className="text-sm hover:underline" style={{ color: "#3E8ED0" }}>{l.label}</a>)}</div>}
-      </div>
-    );
-  }
 
   return (
     <div className="rounded-2xl px-4 py-3.5" style={{ background: C.card, border: `1px solid ${C.border}` }}>
@@ -245,11 +228,22 @@ export default function PublicPlaybookPage() {
                     </div>
                   ) : lane.rows.map((row, ri) => {
                     const last = si === playbook.stages.length - 1 && li === stage.lanes.length - 1 && ri === lane.rows.length - 1;
-                    const nextRow = lane.rows[ri + 1] || [];
-                    const branches = playbook.type === "guide" && row.length === 1 && !!row[0]?.decision && nextRow.length > 1;
                     return (
-                      <Fragment key={ri}>
-                      <div className="tp-fan" style={{ marginBottom: branches ? 0 : ROW_GAP }}>
+                      <div key={ri}>
+                        {ri > 0 && (
+                          <div aria-hidden="true" style={{ height: ROW_GAP, marginLeft: 44, position: "relative" }}>
+                            <svg viewBox="0 0 1000 18" preserveAspectRatio="none"
+                              style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+                              <path d="M 500 0 V 9" fill="none" stroke={C.grid} strokeWidth="2" strokeLinecap="round" />
+                              {row.length > 1 && <path d={`M ${500 / row.length} 9 H ${1000 - 500 / row.length}`} fill="none" stroke={C.grid} strokeWidth="2" strokeLinecap="round" />}
+                              {row.map((_, k) => {
+                                const x = (k + 0.5) * 1000 / row.length;
+                                return <path key={k} d={`M ${x} 9 V 18`} fill="none" stroke={C.grid} strokeWidth="2" strokeLinecap="round" />;
+                              })}
+                            </svg>
+                          </div>
+                        )}
+                        <div className="tp-fan" style={{ marginBottom: 0 }}>
                         {row.map((step, k) => (
                           <div key={k} className="tp-fan-cell" style={{ display: "flex", gap: 14 }}>
                             {step.no ? (
@@ -271,16 +265,8 @@ export default function PublicPlaybookPage() {
                             </div>
                           </div>
                         ))}
-                      </div>
-                      {branches && (
-                        <div aria-hidden="true" className="tp-branch-connector" style={{ height: 28, marginLeft: 48, marginBottom: ROW_GAP }}>
-                          <svg viewBox="0 0 100 28" preserveAspectRatio="none" style={{ display: "block", width: "100%", height: "100%", overflow: "visible" }}>
-                            <path d={`M 50 0 V 12 M ${50 / nextRow.length} 12 H ${100 - 50 / nextRow.length}`} fill="none" stroke="#E0A93C" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
-                            {nextRow.map((_, k) => <path key={k} d={`M ${(k + 0.5) * 100 / nextRow.length} 12 V 28`} fill="none" stroke="#E0A93C" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />)}
-                          </svg>
                         </div>
-                      )}
-                      </Fragment>
+                      </div>
                     );
                   })}
                 </div>
