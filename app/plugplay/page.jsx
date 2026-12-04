@@ -1849,50 +1849,26 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         <div key={item.id} data-idx={i} className="flex gap-3.5">
           {num ? (
             <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
-              {decision ? (
-                <span className="flex items-center justify-center shrink-0" style={{ height: 30, width: 30, boxSizing: "border-box" }}>
-                  <span
-                    className="shrink-0"
-                    style={{
-                      position: "relative",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      width: 22,
-                      height: 22,
-                      boxSizing: "border-box",
-                      flexShrink: 0,
-                      transform: "rotate(45deg)",
-                      borderRadius: 4,
-                      background: "var(--card)",
-                      color: accent,
-                      border: `2px solid ${accent}`,
-                    }}
-                  >
-                    <span
-                      style={{
-                        position: "absolute",
-                        inset: 0,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        width: "100%",
-                        height: "100%",
-                        boxSizing: "border-box",
-                        transform: "rotate(-45deg)",
-                        fontSize: String(num).length > 2 ? 8 : String(num).length > 1 ? 10 : 11,
-                        fontWeight: 700,
-                        lineHeight: 1,
-                        fontVariantNumeric: "tabular-nums",
-                        textAlign: "center",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {num}
-                    </span>
+              {decision ? (() => {
+                const digits = String(num ?? "").length;
+                const diamondSize = Math.max(22, 14 + digits * 7);
+                const numberSize = Math.min(11, Math.max(7, (diamondSize - 8) / Math.max(1, digits * 0.62)));
+                return (
+                  <span className="relative flex items-center justify-center shrink-0" style={{ height: 30, width: 30, boxSizing: "border-box" }}>
+                    {/* The diamond and its number are separate layers. The square rotates; the text does not. */}
+                    <span aria-hidden="true" className="absolute" style={{
+                      left: "50%", top: "50%", width: diamondSize, height: diamondSize,
+                      boxSizing: "border-box", transform: "translate(-50%, -50%) rotate(45deg)",
+                      borderRadius: 4, background: "var(--card)", border: `2px solid ${accent}`,
+                    }} />
+                    <span style={{
+                      position: "relative", zIndex: 1, display: "flex", alignItems: "center", justifyContent: "center",
+                      width: 30, height: 30, fontSize: numberSize, fontWeight: 700, lineHeight: 1,
+                      fontVariantNumeric: "tabular-nums", textAlign: "center", whiteSpace: "nowrap", color: accent,
+                    }}>{num}</span>
                   </span>
-                </span>
-              ) : (
+                );
+              })() : (
                 <span className="rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
                   style={{ height: 30, width: 30, background: "var(--card)", color: accent, border: `2px solid ${accent}` }}>{num}</span>
               )}
@@ -2238,8 +2214,8 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                           className="tp-branch-connector"
                           style={{
                             height: 32,
-                            marginLeft: 48,
-                            width: "calc(100% - 48px)",
+                            marginLeft: 44,
+                            width: "calc(100% - 44px)",
                             boxSizing: "border-box",
                             position: "relative",
                             display: "grid",
