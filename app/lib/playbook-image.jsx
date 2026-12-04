@@ -523,28 +523,26 @@ export function buildPlaybookImage(payload = {}) {
   const guideRail = (step) => {
     const accent = step.decision ? GUIDE.decision : GUIDE.step;
     const digits = String(step.no ?? "").length;
+    // Match the live page exactly: fixed 30px centre, expanding diamond for
+    // multi-digit labels, and SVG's central text anchor for stable numerals.
     const diamondSize = Math.max(22, 14 + digits * 7);
-    const numberSize = Math.min(11, Math.max(7, (diamondSize - 8) / Math.max(1, digits * 0.62)));
+    const numberSize = Math.min(11, Math.max(7, 11 - Math.max(0, digits - 1) * 2));
+    const diamondInset = (DOT - diamondSize) / 2;
     return (
       <div style={{
         display: "flex", alignItems: "center", justifyContent: "flex-start",
         width: RAIL, height: DOT, flexShrink: 0, position: "relative", zIndex: 3,
       }}>
         {step.decision ? (
-          <div style={{ position: "relative", width: DOT, height: DOT, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
-            {/* Keep the number unrotated and centre it independently of the diamond border. */}
-            <div style={{
-              position: "absolute", left: "50%", top: "50%", width: diamondSize, height: diamondSize,
-              boxSizing: "border-box", transform: "translate(-50%, -50%) rotate(45deg)",
-              borderRadius: 4, backgroundColor: C.card, border: `2px solid ${accent}`,
-            }} />
-            <div style={{
-              position: "relative", zIndex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-              width: DOT, height: DOT, textAlign: "center", lineHeight: 1,
-              fontSize: numberSize, fontWeight: 700, fontVariantNumeric: "tabular-nums",
-              whiteSpace: "nowrap", color: accent,
-            }}>{step.no || ""}</div>
-          </div>
+          <svg aria-hidden="true" width={DOT} height={DOT} viewBox={`0 0 ${DOT} ${DOT}`}
+            style={{ display: "block", overflow: "visible", flex: "none" }}>
+            <rect x={diamondInset} y={diamondInset} width={diamondSize} height={diamondSize}
+              rx="3.5" fill={C.card} stroke={accent} strokeWidth="2"
+              transform={`rotate(45 ${DOT / 2} ${DOT / 2})`} />
+            <text x={DOT / 2} y={DOT / 2} textAnchor="middle" dominantBaseline="central"
+              fill={accent} fontSize={numberSize} fontWeight="700"
+              fontFamily="inherit" fontVariant="tabular-nums">{step.no || ""}</text>
+          </svg>
         ) : (
           <div style={{
             display: "flex", alignItems: "center", justifyContent: "center",
