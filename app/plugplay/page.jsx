@@ -1850,10 +1850,46 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
           {num ? (
             <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
               {decision ? (
-                <span className="flex items-center justify-center shrink-0" style={{ height: 30, width: 30 }}>
-                  <span className="flex items-center justify-center text-xs font-semibold"
-                    style={{ height: 24, width: 24, transform: "rotate(45deg)", borderRadius: 5, background: "var(--card)", color: accent, border: `2px solid ${accent}` }}>
-                    <span style={{ transform: "rotate(-45deg)" }}>{num}</span>
+                <span className="flex items-center justify-center shrink-0" style={{ height: 30, width: 30, boxSizing: "border-box" }}>
+                  <span
+                    className="shrink-0"
+                    style={{
+                      position: "relative",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      width: 22,
+                      height: 22,
+                      boxSizing: "border-box",
+                      flexShrink: 0,
+                      transform: "rotate(45deg)",
+                      borderRadius: 4,
+                      background: "var(--card)",
+                      color: accent,
+                      border: `2px solid ${accent}`,
+                    }}
+                  >
+                    <span
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        width: "100%",
+                        height: "100%",
+                        boxSizing: "border-box",
+                        transform: "rotate(-45deg)",
+                        fontSize: String(num).length > 2 ? 8 : String(num).length > 1 ? 10 : 11,
+                        fontWeight: 700,
+                        lineHeight: 1,
+                        fontVariantNumeric: "tabular-nums",
+                        textAlign: "center",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {num}
+                    </span>
                   </span>
                 </span>
               ) : (
@@ -2197,28 +2233,59 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                         </div>
                       ) : line}
                       {branches && (
-                        <div aria-hidden="true" className="tp-branch-connector" style={{ height: 32, marginLeft: 48, marginRight: 0, position: "relative" }}>
-                          <svg viewBox="0 0 100 32" preserveAspectRatio="none" style={{ display: "block", width: "100%", height: "100%", overflow: "visible" }}>
-                            {/* The branch rail begins and ends at the child-drop
-                                centerlines, forming a clean workflow connector. */}
-                            <path
-                              d={`M 50 0 V 12 M ${50 / nextRow.length} 12 H ${100 - 50 / nextRow.length}`}
-                              fill="none"
-                              stroke="#E0A93C"
-                              strokeWidth="1.8"
-                              vectorEffect="non-scaling-stroke"
-                            />
-                            {nextRow.map((_, k) => (
-                              <path
-                                key={k}
-                                d={`M ${(k + 0.5) * 100 / nextRow.length} 12 V 32`}
-                                fill="none"
-                                stroke="#E0A93C"
-                                strokeWidth="1.8"
-                                vectorEffect="non-scaling-stroke"
+                        <div
+                          aria-hidden="true"
+                          className="tp-branch-connector"
+                          style={{
+                            height: 32,
+                            marginLeft: 48,
+                            width: "calc(100% - 48px)",
+                            boxSizing: "border-box",
+                            position: "relative",
+                            display: "grid",
+                            gridTemplateColumns: `repeat(${nextRow.length}, minmax(0, 1fr))`,
+                            columnGap: 14,
+                          }}
+                        >
+                          {/* Each branch cell has the same width and gap as the
+                              child-card columns. The rail is drawn between the
+                              actual card centerlines, not guessed percentages. */}
+                          <span
+                            style={{
+                              position: "absolute",
+                              left: "50%",
+                              top: 0,
+                              width: 1.8,
+                              height: 12,
+                              background: "#E0A93C",
+                              transform: "translateX(-50%)",
+                            }}
+                          />
+                          {nextRow.map((_, k) => (
+                            <span key={k} style={{ position: "relative", minWidth: 0 }}>
+                              <span
+                                style={{
+                                  position: "absolute",
+                                  top: 12,
+                                  left: k === 0 ? "50%" : -7,
+                                  right: k === nextRow.length - 1 ? "50%" : -7,
+                                  height: 1.8,
+                                  background: "#E0A93C",
+                                }}
                               />
-                            ))}
-                          </svg>
+                              <span
+                                style={{
+                                  position: "absolute",
+                                  top: 12,
+                                  bottom: 0,
+                                  left: "50%",
+                                  width: 1.8,
+                                  background: "#E0A93C",
+                                  transform: "translateX(-50%)",
+                                }}
+                              />
+                            </span>
+                          ))}
                         </div>
                       )}
                       {/* The decision connector already occupies the full
