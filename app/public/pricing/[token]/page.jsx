@@ -25,6 +25,7 @@ export default function PublicPricingPage() {
       setSheet(body.sheet);
       setError("");
     } catch (e) {
+      setSheet(null);
       setError(e.message);
     }
   }, [token]);
@@ -70,6 +71,8 @@ export default function PublicPricingPage() {
     ? new Date(sheet.updatedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
     : "";
 
+  if (sheet.rowOnly) return <PublicRecord sheet={sheet} updated={updated}/>;
+
   return (
     <main style={{ ...shell, alignItems: "flex-start", paddingTop: 30 }}>
       <div style={{ width: "100%", maxWidth: 1400 }}>
@@ -102,3 +105,18 @@ const shell = {
   background: "var(--page)",
   color: "var(--text)",
 };
+
+function PublicRecord({sheet,updated}) {
+ const row=sheet.rows[0];
+ const fields=sheet.columns.map(c=>{
+  let value=row?.cells?.[c.id];
+  const option=c.type==='single'?(c.options||[]).find(o=>o.id===value):null;
+  if(c.type==='single')value=option?.label||'';
+  if(c.type==='date'&&/^\d{4}-\d{2}-\d{2}$/.test(value||'')){const [y,m,d]=value.split('-');value=(c.dateFormat||'YYYY/MM/DD').replace('YYYY',y).replace('MM',m).replace('DD',d);}
+  const media=Array.isArray(value)?value:[];
+  return {c,value,option,media};
+ }).filter(f=>f.media.length||(!Array.isArray(f.value)&&String(f.value??'').trim()));
+ const first=fields[0];
+ const renderValue=f=>f.media.length?f.media.map((m,i)=>m.type.startsWith('video/')?<video key={i} src={m.url} controls preload="metadata" style={{maxWidth:'100%',maxHeight:360,display:'block',marginTop:6}}/>:<img key={i} src={m.url} alt="Attachment" style={{maxWidth:'100%',maxHeight:360,display:'block',objectFit:'contain',marginTop:6}}/>):f.option?<span className="rounded-full px-2 py-1" style={{background:f.option.color,color:'#fff',display:'inline-block',fontSize:16}}>{f.value}</span>:<span style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{f.value}</span>;
+ return <main style={{...shell,alignItems:'flex-start',padding:'24px 12px'}}><article style={{width:'100%',maxWidth:720,padding:'clamp(16px, 5vw, 34px)',background:'var(--page)',color:'var(--text)'}}><header style={{marginBottom:16}}>{first&&<div style={{fontSize:14,fontWeight:700,color:'var(--muted)'}}>{first.c.name}</div>}<h1 style={{fontSize:26,fontWeight:700,margin:0,overflowWrap:'anywhere'}}>{first&&!first.media.length?renderValue(first):first?'Attachment':sheet.name}</h1><div style={{fontSize:13,color:'var(--muted)'}}>{updated}</div></header>{(first&&!first.media.length?fields.slice(1):fields).map(f=><section key={f.c.id} style={{background:'var(--card)',borderBottom:'1px solid var(--border)',padding:12,fontSize:18}}><div style={{fontSize:14,fontWeight:700,color:'var(--muted)',marginBottom:4}}>{f.c.name}</div>{renderValue(f)}</section>)}</article></main>;
+}
