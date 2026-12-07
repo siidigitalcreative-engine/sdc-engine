@@ -266,10 +266,24 @@ export default function PublicPlaybookPage() {
           const fanned = stage.lanes.length > 1;
           const lanes = (
             <div style={fanned ? { display: "flex", gap: 14, alignItems: "flex-start", overflowX: "auto" } : undefined}>
-              {stage.lanes.map((lane, li) => (
+              {stage.lanes.map((lane, li) => {
+                /* The rail runs from the first number to the last, so it keeps
+                   going past a section heading or a section put away. */
+                const before = playbook.stages.some((st, i) => i < si && st.lanes.some((l) => l.rows?.length))
+                  || stage.lanes.some((l, i) => i < li && l.rows?.length);
+                const after = playbook.stages.some((st, i) => i > si && st.lanes.some((l) => l.rows?.length))
+                  || stage.lanes.some((l, i) => i > li && l.rows?.length)
+                  || !!lane.rows?.length;
+                const railThrough = !fanned && before && after ? (
+                  <span aria-hidden="true" style={{
+                    position: "absolute", left: 14, top: 0, bottom: 0, width: 2, background: C.grid,
+                  }} />
+                ) : null;
+                return (
                 <div key={li} style={fanned ? { flex: "1 1 0", minWidth: 300 } : undefined}>
                   {lane.label && (
-                    <div className="flex items-center gap-3 pt-4 pb-3" style={{ paddingLeft: 38 }}>
+                    <div className="flex items-center gap-3 pt-4 pb-3 relative" style={{ paddingLeft: 38 }}>
+                      {railThrough}
                       {lane.color && <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: lane.color }} />}
                       <h2 className="text-[13px] font-semibold whitespace-nowrap" style={{ color: lane.color || C.text }}>{lane.label}</h2>
                       <span className="text-xs whitespace-nowrap" style={{ color: C.muted }}>
@@ -280,7 +294,7 @@ export default function PublicPlaybookPage() {
                   )}
 
                   {lane.closed ? (
-                    <div className="flex items-center gap-2.5 rounded-2xl px-4 py-3 text-xs font-medium"
+                    <div className="flex items-center gap-2.5 rounded-2xl px-4 py-3 text-xs font-medium relative"
                       style={{ marginLeft: 38, marginBottom: ROW_GAP, border: `1px dashed ${C.border}`, color: C.muted, background: C.col }}>
                       <Lock size={14} />
                       {lane.count} task{lane.count === 1 ? "" : "s"}
@@ -321,21 +335,14 @@ export default function PublicPlaybookPage() {
                       <div key={ri}>
                         {/* the connector below a decision already fills the gap */}
                         {ri > 0 && !alternatives && <div aria-hidden="true" style={{ height: ROW_GAP }} />}
-                        {row.length > 1 && !alternatives ? (
-                          <div style={{ position: "relative" }}>
-                            <span aria-hidden className="rounded-2xl" style={{
-                              position: "absolute", inset: -7, pointerEvents: "none",
-                              border: "1px dashed rgba(229,62,48,.3)", background: "rgba(229,62,48,.035)",
-                            }} />
-                            {cards}
-                          </div>
-                        ) : cards}
+                        {cards}
                         {branches && <BranchConnector count={nextRow.length} />}
                       </div>
                     );
                   })}
                 </div>
-              ))}
+                );
+              })}
             </div>
           );
 
