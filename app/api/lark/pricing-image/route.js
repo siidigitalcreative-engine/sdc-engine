@@ -58,6 +58,7 @@ export async function POST(request) {
     const link = typeof body.shareUrl === "string" && /^https?:\/\//i.test(body.shareUrl) ? body.shareUrl : "";
     const title = String(body.sheet?.name || "Price list").slice(0, 120);
 
+    const prefix = typeof body.linkMessage === "string" ? body.linkMessage.slice(0, 1000).trim() : (body.rowOnly ? "Open the record:" : "Open the table:");
     const message = link
       ? {
           msg_type: "post",
@@ -68,7 +69,7 @@ export async function POST(request) {
                 content: [
                   [{ tag: "img", image_key: uploadData.data.image_key }],
                   [
-                    { tag: "text", text: "Open the price list: " },
+                    ...(prefix ? [{ tag: "text", text: `${prefix} ` }] : []),
                     { tag: "a", text: link, href: link },
                   ],
                 ],
