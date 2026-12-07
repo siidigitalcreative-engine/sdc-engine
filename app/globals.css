@@ -113,7 +113,9 @@ select:not(.appearance-none) {
 }
 
 @media (max-width: 760px) {
-  .tp-fan { flex-direction: column; gap: 12px; }
+  /* Stacked, the cards keep the same 18px between them as they have beside
+     each other, so the spacing reads evenly either way. */
+  .tp-fan { flex-direction: column; gap: 18px; }
   .tp-fan > .tp-fan-cell + .tp-fan-cell { padding-left: 44px; }
 }
 
