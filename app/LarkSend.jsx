@@ -34,7 +34,7 @@ export function useLarkSend({ onSent } = {}) {
 
   const openLarkSend = useCallback((endpoint, payload, { label = "this", kind = "tasks" } = {}) => {
     setError("");
-    setRequest({ endpoint, payload, label, kind });
+    setRequest({ endpoint, payload, label, kind, ...(endpoint === "/api/lark/pricing-image" && payload?.shareUrl ? { linkMessage: payload.rowOnly ? "Open the record:" : "Open the table:" } : {}) });
     loadTargets(kind);
   }, [loadTargets]);
 
@@ -46,7 +46,7 @@ export function useLarkSend({ onSent } = {}) {
       const res = await fetch(request.endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...request.payload, target }),
+        body: JSON.stringify({ ...request.payload, target, ...(request.linkMessage !== undefined ? { linkMessage: request.linkMessage } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Unable to send to Lark.");
@@ -62,6 +62,8 @@ export function useLarkSend({ onSent } = {}) {
   const larkPicker = request ? (
     <LarkPicker
       targets={targets}
+      linkMessage={request.linkMessage}
+      onLinkMessageChange={(value) => setRequest((prev) => prev ? { ...prev, linkMessage: value } : prev)}
       kind={request.kind}
       label={request.label}
       sending={sending}
@@ -76,7 +78,7 @@ export function useLarkSend({ onSent } = {}) {
   return { openLarkSend, larkPicker, larkSending: sending };
 }
 
-export function LarkPicker({ targets, kind, label, sending, error, onError, onClose, onSend, onRefresh }) {
+export function LarkPicker({ targets, kind, label, sending, error, onError, onClose, onSend, onRefresh, linkMessage, onLinkMessageChange }) {
   const preferred = targets.find((t) => t.isDefault) || targets[0];
   const [choice, setChoice] = useState(preferred?.id || "default");
   const [adding, setAdding] = useState(false);
@@ -219,6 +221,15 @@ export function LarkPicker({ targets, kind, label, sending, error, onError, onCl
               Any https webhook is accepted, so new groups can be added here at any time.
             </p>
           </div>
+        )}
+
+        {linkMessage !== undefined && (
+          <label className="flex flex-col gap-1.5 mt-4">
+            <span className="text-xs font-medium" style={{ color: "var(--text-2)" }}>Message before public link</span>
+            <textarea value={linkMessage} onChange={(e) => onLinkMessageChange(e.target.value)} disabled={sending} rows={3} maxLength={1000}
+              placeholder="Enter a message (optional)" className="rounded-lg px-2.5 py-2 text-sm outline-none" style={field} />
+            <span className="text-xs" style={{ color: "var(--muted)" }}>The public link is appended automatically. Leave blank to send only the link.</span>
+          </label>
         )}
 
         {error && <p className="text-xs mt-2.5" style={{ color: "#E5536E" }}>{error}</p>}
