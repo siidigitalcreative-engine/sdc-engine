@@ -245,11 +245,16 @@ export function buildPlaybookImage(payload = {}) {
      the live board draws them: wherever a card actually lands, its line is
      already attached to it. */
 
+  /* Does this section hold any numbered cards? A heading on its own does not,
+     and the rail has to pass straight through it. */
+  const numbersIn = (stageIndex) => stageLayouts[stageIndex].lanes
+    .some((laneLayout) => laneLayout.rows.length > 0);
+
   /* ---- drawing ---- */
   const chip = (text, color, soft, key) => (
     <div key={key} style={{
-      display: "flex", alignItems: "center", height: 22, paddingLeft: 9, paddingRight: 9,
-      marginRight: 6, borderRadius: 11, backgroundColor: soft,
+      display: "flex", alignItems: "center", height: CHIP_H, paddingLeft: 9, paddingRight: 9,
+      marginRight: CHIP_GAP, marginBottom: CHIP_GAP, borderRadius: 11, backgroundColor: soft,
     }}>
       <div style={{ display: "flex", fontSize: 11, fontWeight: 700, color }}>{text}</div>
     </div>
@@ -261,7 +266,7 @@ export function buildPlaybookImage(payload = {}) {
   const toolChip = (tool, key) => (
     <div key={key} style={{
       display: "flex", alignItems: "center", height: CHIP_H, paddingLeft: 4, paddingRight: 9,
-      marginRight: CHIP_GAP, borderRadius: 11, backgroundColor: C.chip,
+      marginRight: CHIP_GAP, marginBottom: CHIP_GAP, borderRadius: 11, backgroundColor: C.chip,
     }}>
       {tool.icon ? (
         <img src={tool.icon} width={15} height={15} style={{ width: 15, height: 15, borderRadius: 4, marginRight: 6 }} />
@@ -291,7 +296,7 @@ export function buildPlaybookImage(payload = {}) {
         backgroundColor: decision ? GUIDE.decisionCard : "#1B191F",
         paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 12,
       }}>
-        <div style={{ display: "flex" }}>
+        <div style={{ display: "flex", marginBottom: -CHIP_GAP }}>
           {chip(decision ? "Decision" : "Step", accent, decision ? GUIDE.decisionSoft : C.chip, "k")}
           {step.deptName ? chip(clip(step.deptName, 11, inner * 0.5), C.deptText, C.deptChip, "d") : null}
         </div>
@@ -339,13 +344,13 @@ export function buildPlaybookImage(payload = {}) {
         ) : null}
 
         {(step.tools || []).length ? (
-          <div style={{ display: "flex", flexWrap: "wrap", marginTop: 8 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", marginTop: 8, marginBottom: -CHIP_GAP }}>
             {(step.tools || []).map((tool, ti) => toolChip(tool, `tool-${ti}`))}
           </div>
         ) : null}
 
         {(step.links || []).length ? (
-          <div style={{ display: "flex", flexWrap: "wrap", marginTop: 8 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", marginTop: 8, marginBottom: -CHIP_GAP }}>
             {(step.links || []).map((l, li) => chip(l.label, "#3E8ED0", C.chip, `link-${li}`))}
           </div>
         ) : null}
@@ -364,7 +369,7 @@ export function buildPlaybookImage(payload = {}) {
         border: "1px solid #2E2B35", borderRadius: 14, backgroundColor: "#1B191F",
         paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 12,
       }}>
-        {pri ? <div style={{ display: "flex" }}>{chip(pri.name, pri.color, pri.soft, "p")}</div> : null}
+        {pri ? <div style={{ display: "flex", marginBottom: -CHIP_GAP }}>{chip(pri.name, pri.color, pri.soft, "p")}</div> : null}
 
         <div style={{
           display: "flex", fontSize: 15, fontWeight: 700, marginTop: pri ? 8 : 0, lineHeight: 1.35,
@@ -378,7 +383,7 @@ export function buildPlaybookImage(payload = {}) {
           </div>
         ) : null}
 
-        <div style={{ display: "flex", flexWrap: "wrap", marginTop: 10 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", marginTop: 10, marginBottom: -CHIP_GAP }}>
           {step.deptName ? chip(clip(step.deptName, 11, inner * 0.5), C.deptText, C.deptChip, "d") : null}
           {step.typeName ? chip(step.typeName, C.text2, C.chip, "t") : null}
           {step.duration ? chip(step.duration, C.text2, C.chip, "u") : null}
@@ -386,7 +391,7 @@ export function buildPlaybookImage(payload = {}) {
         </div>
 
         {(step.tools || []).length ? (
-          <div style={{ display: "flex", flexWrap: "wrap", marginTop: 8 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", marginTop: 8, marginBottom: -CHIP_GAP }}>
             {(step.tools || []).map((tool, ti) => toolChip(tool, `tool-${ti}`))}
           </div>
         ) : null}
@@ -563,6 +568,13 @@ export function buildPlaybookImage(payload = {}) {
     }} />
   );
 
+  /* The same rail passing a section heading, a closed strip or the space
+     between two sections: one unbroken line from the first number to the
+     last, the way the board reads. */
+  const railThrough = (left = DOT / 2 - 1) => (
+    <div style={{ position: "absolute", left, top: 0, bottom: 0, width: 2, backgroundColor: C.border }} />
+  );
+
   /* The connector between a decision card and its answers: a stem from the
      card, a rail across, and a drop onto the top edge of each one. Card widths
      are settled here rather than by the text inside them, so these sit on the
@@ -585,22 +597,16 @@ export function buildPlaybookImage(payload = {}) {
     );
   };
 
-  /* Cards side by side in a playbook run at the same time, and the board marks
-     them with a dashed box drawn over the row. The gap below the row is part
-     of the row here, so the box stops short of it by that much. */
-  const parallelMark = (gapAfter) => (
-    <div style={{
-      position: "absolute", top: -7, left: -7, right: -7, bottom: gapAfter - 7,
-      borderRadius: 18, border: "1px dashed rgba(229,62,48,.3)", backgroundColor: "rgba(229,62,48,.035)",
-    }} />
-  );
-
-  const laneBlock = (laneLayout, width, key) => {
+  const laneBlock = (laneLayout, width, key, carries = {}) => {
     const lane = laneLayout.lane;
+    /* Whether numbers come before and after this section, which is what says
+       the rail should run on through its heading and past its last card. */
+    const { above = false, below = false } = carries;
     return (
       <div key={key} style={{ display: "flex", flexDirection: "column", width: width + RAIL, flexShrink: 0 }}>
         {lane.label ? (
-          <div style={{ display: "flex", alignItems: "center", height: 30, paddingLeft: RAIL }}>
+          <div style={{ display: "flex", alignItems: "center", height: 30, paddingLeft: RAIL, position: "relative" }}>
+            {above && (below || laneLayout.rows.length) ? railThrough() : null}
             {lane.color ? (
               <div style={{ display: "flex", width: 9, height: 9, borderRadius: 5, backgroundColor: lane.color, marginRight: 8 }} />
             ) : null}
@@ -609,18 +615,19 @@ export function buildPlaybookImage(payload = {}) {
             </div>
           </div>
         ) : null}
-        {lane.folded ? foldedStrip(lane.folded, width) : laneLayout.rows.map((rowLayout, ri) => {
+        {lane.folded ? (
+          <div style={{ display: "flex", flexDirection: "column", position: "relative", flexShrink: 0 }}>
+            {above && below ? railThrough() : null}
+            {foldedStrip(lane.folded, width)}
+          </div>
+        ) : laneLayout.rows.map((rowLayout, ri) => {
           const row = rowLayout.row;
           const rows = laneLayout.rows;
           const nextRow = rows[ri + 1];
           /* The cards under a decision are its answers, so the gap below it
              belongs to the connector rather than to the row. */
           const branches = row.length === 1 && !!row[0]?.decision && nextRow?.row.length > 1;
-          const trails = ri < rows.length - 1;   // another row follows, so the rail carries on
-          /* Answers to a decision are alternatives, not work running at the
-             same time, so they get the connector instead of the dashed box. */
-          const previous = rows[ri - 1];
-          const alternatives = row.length > 1 && previous?.row.length === 1 && !!previous.row[0]?.decision;
+          const trails = ri < rows.length - 1 || below;   // more numbers follow, so the rail carries on
           return (
             <div key={ri} style={{ display: "flex", flexDirection: "column", flexShrink: 0 }}>
               <div style={{
@@ -630,7 +637,6 @@ export function buildPlaybookImage(payload = {}) {
                 paddingBottom: branches ? 0 : rowLayout.gapAfter,
               }}>
                 {trails ? railLine(0) : null}
-                {row.length > 1 && !alternatives ? parallelMark(rowLayout.gapAfter) : null}
                 {row.map((step, k) => (
                   <div key={k} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0, marginRight: k === row.length - 1 ? 0 : ROW_GAP }}>
                     {k === 0 ? rail(step) : null}
@@ -674,7 +680,7 @@ export function buildPlaybookImage(payload = {}) {
       ) : null}
 
       {(flow.skus || []).length ? (
-        <div style={{ display: "flex", flexWrap: "wrap", marginTop: 12, flexShrink: 0 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", marginTop: 12, marginBottom: -CHIP_GAP, flexShrink: 0 }}>
           {(flow.skus || []).map((s, i) => chip(s.sku, C.text2, C.chip, `sku-${i}`))}
         </div>
       ) : null}
@@ -685,23 +691,46 @@ export function buildPlaybookImage(payload = {}) {
             const lanes = stageLayout.lanes;
             const fanned = stageLayout.fanned;
             const width = stageLayout.width;
+            const numbersHere = numbersIn(si);
+            const numbersAbove = stageLayouts.some((_, i) => i < si && numbersIn(i));
+            const numbersBelow = stageLayouts.some((_, i) => i > si && numbersIn(i));
+            /* Sections stacked one under another share a single rail, so the
+               line runs on through the gap between them. Sections side by side
+               each keep their own, and there is nothing sensible to join. */
+            const joins = !fanned && !stageLayouts[si + 1]?.fanned
+              && (numbersAbove || numbersHere) && numbersBelow;
+            const lastStage = si === stageLayouts.length - 1;
 
             const row = (
               <div style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}>
                 {lanes.map((laneLayout, li) => (
                   <div key={li} style={{ display: "flex", flexShrink: 0, marginRight: li === lanes.length - 1 ? 0 : LANE_GAP }}>
-                    {laneBlock(laneLayout, width, li)}
+                    {laneBlock(laneLayout, width, li, {
+                      above: numbersAbove || lanes.some((l, i) => i < li && l.rows.length),
+                      below: (!fanned && numbersBelow) || lanes.some((l, i) => i > li && l.rows.length && !fanned),
+                    })}
                   </div>
                 ))}
               </div>
             );
 
             if (!fanned) {
-              return <div key={si} style={{ display: "flex", flexDirection: "column", marginBottom: 18, flexShrink: 0 }}>{row}</div>;
+              return (
+                <div key={si} style={{ display: "flex", flexDirection: "column", flexShrink: 0 }}>
+                  {row}
+                  {/* the space before the next section, with the rail running
+                      through it when the numbers carry on below */}
+                  {lastStage ? null : (
+                    <div style={{ display: "flex", height: 18, flexShrink: 0, position: "relative" }}>
+                      {joins ? railThrough() : null}
+                    </div>
+                  )}
+                </div>
+              );
             }
 
             return (
-              <div key={si} style={{ display: "flex", flexDirection: "column", marginBottom: 18, flexShrink: 0 }}>
+              <div key={si} style={{ display: "flex", flexDirection: "column", marginBottom: lastStage ? 0 : 18, flexShrink: 0 }}>
                 <div style={{
                   display: "flex", flexDirection: "column", flexShrink: 0,
                   border: "1px dashed " + C.bandBorder, borderRadius: 18, backgroundColor: C.band,
