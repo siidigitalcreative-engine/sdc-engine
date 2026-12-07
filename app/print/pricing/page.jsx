@@ -165,7 +165,7 @@ function PricingInner() {
     },
     stamp: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
     // only when sharing is on, so the link always leads somewhere
-    shareUrl: sheet?.share?.enabled && typeof window !== "undefined"
+    shareUrl: row ? (row.share?.enabled ? `${window.location.origin}/public/pricing/${row.share.token}` : "") : sheet?.share?.enabled && typeof window !== "undefined"
       ? `${window.location.origin}/public/pricing/${sheet.share.token}`
       : "",
   });
@@ -236,13 +236,27 @@ function PricingInner() {
     }
   };
 
+  const toggleRowShare = async (row) => {
+    if (!row.share?.enabled && !window.confirm("Make this record and its attachments accessible to anyone with the link?")) return;
+    await send("PATCH", {id:sheet.id,rowShare:{rowId:row.id,enabled:!row.share?.enabled}});
+  };
+  const copyRowLink = async row => {
+    const link = `${window.location.origin}/public/pricing/${row.share.token}`;
+    try { await navigator.clipboard.writeText(link); setNote("Record link copied."); } catch { setError(link); }
+  };
   const sendToLark = async (row = null) => {
     if (!sheet?.rows?.length) { setError("Nothing priced yet to send."); return; }
     setBusy(true); setError("");
     try {
+    if (row && !row.share?.enabled) {
+      if (!window.confirm("Enable a public link for this record before sending to Lark?")) return;
+      const result = await send("PATCH", {id:sheet.id,rowShare:{rowId:row.id,enabled:true}});
+      row = result?.sheets?.find(s=>s.id===sheet.id)?.rows?.find(r=>r.id===row.id);
+      if (!row?.share?.enabled) return;
+    }
     const payload = await prepareExport(row);
     openLarkSend("/api/lark/pricing-image", payload, {
-      label: sheet.share?.enabled
+      label: (row ? row.share?.enabled : sheet.share?.enabled)
         ? `${sheet.name || "this table"}, with its public link`
         : (sheet.name || "this table"),
     });
@@ -404,7 +418,7 @@ function PricingInner() {
                 {error && <p className="text-xs mb-2" style={{ color: "#E5536E" }}>{error}</p>}
                 {note && <p className="text-xs mb-2" style={{ color: "#3FA37A" }}>{note}</p>}
 
-                <TableGrid data={editing ? draft : sheet} editing={editing} disabled={busy || uploading} onChange={setDraft} onUpload={uploadCell} onExportRow={exportPng} onSendRow={sendToLark} />
+                <TableGrid data={editing ? draft : sheet} editing={editing} disabled={busy || uploading} onChange={setDraft} onUpload={uploadCell} onExportRow={exportPng} onSendRow={sendToLark} onShareRow={toggleRowShare} onCopyRow={copyRowLink} />
                 {editing && <div className="flex gap-3 mt-3 text-xs" style={{color:"var(--text-2)"}}>
                   <span>{uploading?"Uploading…":"Changes are saved when you press Save changes."}</span>
                 </div>}
