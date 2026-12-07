@@ -155,12 +155,13 @@ function PricingInner() {
   };
 
   /* The whole table as one picture, saved or sent to a Lark group. */
-  const exportPayload = () => ({
+  const exportPayload = (row = null) => ({
+    rowOnly: Boolean(row),
     sheet: {
       name: sheet?.name || "Price list",
       note: sheet?.note || "",
       columns: sheet?.columns || [],
-      rows: sheet?.rows || [],
+      rows: row ? [row] : sheet?.rows || [],
     },
     stamp: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
     // only when sharing is on, so the link always leads somewhere
@@ -169,20 +170,20 @@ function PricingInner() {
       : "",
   });
 
-  const exportPng = async () => {
+  const exportPng = async (row = null) => {
     if (!sheet?.rows?.length) { setError("Nothing priced yet to export."); return; }
     setBusy(true);
     setError("");
     try {
       const res = await fetch("/api/pricing-image", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(exportPayload()),
+        body: JSON.stringify(exportPayload(row)),
       });
       if (!res.ok) throw new Error("Unable to render that table.");
       const link = document.createElement("a");
       const url = URL.createObjectURL(await res.blob());
       link.href = url;
-      link.download = `${(sheet.name || "pricing").replace(/[^a-zA-Z0-9 ._-]+/g, "-").trim()}.png`;
+      link.download = `${(sheet.name || "pricing").replace(/[^a-zA-Z0-9 ._-]+/g, "-").trim()}${row ? `-row-${sheet.rows.findIndex(r => r.id === row.id) + 1}` : ""}.png`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -194,9 +195,9 @@ function PricingInner() {
     }
   };
 
-  const sendToLark = () => {
+  const sendToLark = (row = null) => {
     if (!sheet?.rows?.length) { setError("Nothing priced yet to send."); return; }
-    openLarkSend("/api/lark/pricing-image", exportPayload(), {
+    openLarkSend("/api/lark/pricing-image", exportPayload(row), {
       label: sheet.share?.enabled
         ? `${sheet.name || "this table"}, with its public link`
         : (sheet.name || "this table"),
@@ -325,12 +326,12 @@ function PricingInner() {
                       <Pencil size={14} /> Edit
                     </button>
                   )}
-                  <button onClick={exportPng} disabled={busy || uploading || editing}
+                  <button onClick={()=>exportPng()} disabled={busy || uploading || editing}
                     className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5"
                     style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
                     <ImageIcon size={14} /> Export PNG
                   </button>
-                  <button onClick={sendToLark} disabled={busy || uploading || editing}
+                  <button onClick={()=>sendToLark()} disabled={busy || uploading || editing}
                     className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5"
                     style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
                     <Send size={14} /> Send to Lark
@@ -358,7 +359,7 @@ function PricingInner() {
                 {error && <p className="text-xs mb-2" style={{ color: "#E5536E" }}>{error}</p>}
                 {note && <p className="text-xs mb-2" style={{ color: "#3FA37A" }}>{note}</p>}
 
-                <TableGrid data={editing ? draft : sheet} editing={editing} disabled={busy || uploading} onChange={setDraft} onUpload={uploadCell} />
+                <TableGrid data={editing ? draft : sheet} editing={editing} disabled={busy || uploading} onChange={setDraft} onUpload={uploadCell} onExportRow={exportPng} onSendRow={sendToLark} />
                 {editing && <div className="flex gap-3 mt-3 text-xs" style={{color:"var(--text-2)"}}>
                   <span>{uploading?"Uploading…":"Changes are saved when you press Save changes."}</span>
                 </div>}
