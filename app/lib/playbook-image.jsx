@@ -209,7 +209,7 @@ export function buildPlaybookImage(payload = {}) {
       if (lane.folded) {
         return {
           lane, laneIndex, labelHeight, folded: true, rows: [],
-          height: labelHeight + STRIP_H + 10,
+          height: labelHeight + STRIP_H + ROW_GAP,
         };
       }
       let y = labelHeight;
@@ -220,7 +220,9 @@ export function buildPlaybookImage(payload = {}) {
         // between a decision card and its branch cards.
         const nextRow = lane.rows?.[rowIndex + 1];
         const isDecisionBranch = row.length === 1 && !!row[0]?.decision && nextRow?.length > 1;
-        const gapAfter = isDecisionBranch ? BRANCH_H : 10;
+        /* The same gap down the page as across it, so a card sits the same
+           distance from the one below it as from the one beside it. */
+        const gapAfter = isDecisionBranch ? BRANCH_H : ROW_GAP;
         const rowHeight = cardHeight + gapAfter;
         const layout = { row, rowIndex, y, cardWidth, cardHeight, rowHeight, gapAfter };
         y += rowHeight;
@@ -545,7 +547,7 @@ export function buildPlaybookImage(payload = {}) {
     return (
       <div style={{
         display: "flex", alignItems: "center", flexShrink: 0,
-        marginLeft: RAIL, width, height: STRIP_H, marginBottom: 10,
+        marginLeft: RAIL, width, height: STRIP_H, marginBottom: ROW_GAP,
         borderRadius: 14, border: "1px dashed " + C.border, backgroundColor: C.card,
         paddingLeft: 14, paddingRight: 14,
       }}>
