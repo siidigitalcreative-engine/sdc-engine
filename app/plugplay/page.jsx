@@ -2156,22 +2156,37 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                  it is not theirs to see. Only the first is their own doing. */
               const sec = lane.section;
               const away = sec && (sec.restricted ? "restricted" : sec.locked ? "locked" : collapsed[sec.id] ? "folded" : "");
+              /* The rail runs from the first number to the last, so it carries
+                 on past a section heading, and past a section put away, rather
+                 than restarting at every heading. */
+              const numbersAbove = flow.items.slice(0, lane.index).some((x) => x.kind === "step");
+              const numbersBelow = flow.items.slice(lane.index).some((x) => x.kind === "step");
+              const carries = !fanned && numbersAbove && numbersBelow;
+              const railThrough = carries ? (
+                <span aria-hidden="true" style={{
+                  position: "absolute", left: 14, top: 0, bottom: 0, width: 2, background: "var(--grid)",
+                }} />
+              ) : null;
               return (
               <div key={lane.section?.id || `lane${lane.index}`} className={fanned ? "tp-stage-lane" : undefined}
                 style={fanned ? { flex: "1 1 0", minWidth: 300 } : undefined}>
-                {lane.section && sectionRow(lane.section, lane.index, stage.lanes.length)}
-                {away ? laneStrip(sec, away, lane.steps.length) : (<>
-                {zone(lane.index + 1)}
+                <div style={{ position: "relative" }}>
+                  {railThrough}
+                  {lane.section && sectionRow(lane.section, lane.index, stage.lanes.length)}
+                </div>
+                {away ? (
+                  <div style={{ position: "relative" }}>
+                    {railThrough}
+                    {laneStrip(sec, away, lane.steps.length)}
+                  </div>
+                ) : (<>
+                <div style={{ position: "relative" }}>
+                  {railThrough}
+                  {zone(lane.index + 1)}
+                </div>
                 {rowsOf(lane.steps).map((row, ri, allRows) => {
-                  const fan = row.length > 1;
                   const nextRow = allRows[ri + 1] || [];
                   const branches = flow.type === "guide" && row.length === 1 && !!row[0].item.decision && nextRow.length > 1;
-                  /* The cards under a decision are alternatives, so they get
-                     the connector rather than the box that marks work running
-                     at the same time. */
-                  const prevRow = allRows[ri - 1] || [];
-                  const isBranchRow = flow.type === "guide" && fan
-                    && prevRow.length === 1 && !!prevRow[0]?.item?.decision;
                   const line = (
                     <div className="tp-fan">
                       {row.map(({ item, index }) => (
@@ -2184,19 +2199,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                   );
                   return (
                     <Fragment key={row[0].item.id}>
-                      {fan && !isBranchRow ? (
-                        /* A fan-out: every card in the row starts together. The
-                           marker is drawn over the row rather than around it,
-                           so it takes no space of its own and the numbers stay
-                           on the same line as every other row's. */
-                        <div style={{ position: "relative" }}>
-                          <span aria-hidden className="rounded-2xl" style={{
-                            position: "absolute", inset: -7, pointerEvents: "none",
-                            border: "1px dashed rgba(229,62,48,.3)", background: "rgba(229,62,48,.035)",
-                          }} />
-                          {line}
-                        </div>
-                      ) : line}
+                      {line}
                       {branches && <BranchConnector count={nextRow.length} />}
                       {/* The decision connector already occupies the full
                           gap to its branch cards. Do not add the normal 18px
