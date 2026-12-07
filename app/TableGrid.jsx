@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Trash2, Plus, ChevronDown, Calendar, Type, Paperclip, GripVertical, X } from "lucide-react";
 const cell={borderBottom:"1px solid var(--border)",borderRight:"1px solid var(--border)",verticalAlign:"top",position:"relative",overflow:"hidden"};
@@ -9,6 +9,7 @@ const colors=['#64748b','#2563eb','#16805c','#a16207','#be185d','#7c3aed','#b91c
 const dateLabel=(v,f)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(v||''))return '';const [y,m,d]=v.split('-');return (f||formats[0]).replace('YYYY',y).replace('MM',m).replace('DD',d);};
 export default function TableGrid({data,editing=false,disabled=false,onChange,onUpload}) {
  const columns=data.columns||[],rows=data.rows||[];
+ const gridRef=useRef(null);
  const [active,setActive]=useState(null);
  const [rowMenu,setRowMenu]=useState(null);
  const [drag,setDrag]=useState(null);
@@ -17,7 +18,7 @@ export default function TableGrid({data,editing=false,disabled=false,onChange,on
  const addColumn=()=>{const id=crypto.randomUUID();onChange(d=>({...d,columns:[...d.columns,{id,name:'Column',type:'text',width:180}]}));setActive(id);};
  const addRow=()=>onChange(d=>({...d,rows:[...d.rows,{id:crypto.randomUUID(),height:42,cells:Object.fromEntries(d.columns.map(c=>[c.id,c.type==='attachment'?[]:c.defaultValue||'']))}]}));
  const reorder=(kind,id)=>{if(!drag||drag.kind!==kind||drag.id===id)return;onChange(d=>{const a=[...d[kind]],from=a.findIndex(x=>x.id===drag.id),to=a.findIndex(x=>x.id===id);if(from<0||to<0)return d; a.splice(to,0,a.splice(from,1)[0]);return {...d,[kind]:a};});setDrag(null);};
- const modal=(content,close)=>createPortal(<div className="fixed inset-0 z-[100] flex items-center justify-center p-4" style={{background:'rgba(0,0,0,.55)'}} onClick={close}><div role="dialog" aria-modal="true" className="rounded-2xl p-5 w-full max-w-sm max-h-[85vh] overflow-y-auto" style={{background:'var(--card)',border:'1px solid var(--border)',color:'var(--text)'}} onClick={e=>e.stopPropagation()}>{content}</div></div>,document.body);
+ const modal=(content,close)=>createPortal(<div className={`${gridRef.current?.closest(".theme-dark, .theme-light")?.classList.contains("theme-light") ? "theme-light" : "theme-dark"} fixed inset-0 z-[100] flex items-center justify-center p-4`} style={{background:'rgba(0,0,0,.55)'}} onClick={close}><div role="dialog" aria-modal="true" className="rounded-2xl p-5 w-full max-w-sm max-h-[85vh] overflow-y-auto" style={{background:'var(--card)',border:'1px solid var(--border)',color:'var(--text)',boxShadow:'0 16px 48px rgba(0,0,0,.35)'}} onClick={e=>e.stopPropagation()}>{content}</div></div>,document.body);
 
  const updateColumn=(id,patch)=>onChange(d=>({...d,columns:d.columns.map(c=>c.id===id?{...c,...patch}:c)}));
  const updateRow=(id,patch)=>onChange(d=>({...d,rows:d.rows.map(r=>r.id===id?{...r,...patch}:r)}));
@@ -30,7 +31,7 @@ export default function TableGrid({data,editing=false,disabled=false,onChange,on
    target.addEventListener('pointermove',move);target.addEventListener('lostpointercapture',stop);
  };
  const removeColumn=id=>{if(!window.confirm('Delete this column and its contents?'))return;onChange(d=>({...d,columns:d.columns.filter(c=>c.id!==id),rows:d.rows.map(r=>{const cells={...r.cells};delete cells[id];return {...r,cells};})}));};
- return <><div className="rounded-2xl overflow-x-auto" style={{border:"1px solid var(--border)",background:"var(--card)",width:"fit-content",maxWidth:"100%"}}>
+ return <><div ref={gridRef} className="rounded-2xl overflow-x-auto" style={{border:"1px solid var(--border)",background:"var(--card)",width:"fit-content",maxWidth:"100%"}}>
  <table style={{borderCollapse:"collapse",tableLayout:"fixed",width:columns.reduce((n,c)=>n+c.width,0)+(editing?88:0),minWidth:0}}>
  <colgroup>{editing&&<col style={{width:48}}/>}{columns.map(c=><col key={c.id} style={{width:c.width}}/>)}{editing&&<col style={{width:40}}/>}</colgroup>
  <thead><tr>{editing&&<th style={cell}>#</th>}{columns.map(c=><th key={c.id} onDragOver={e=>{if(drag?.kind==='columns')e.preventDefault();}} onDrop={()=>reorder('columns',c.id)} style={{...cell,color:"var(--muted)",textAlign:"left",fontSize:11,padding:editing?4:12}}>
