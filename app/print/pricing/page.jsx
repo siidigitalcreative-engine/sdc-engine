@@ -120,7 +120,7 @@ function PricingInner() {
 
   const [uploading,setUploading] = useState(false);
   const uid = () => crypto.randomUUID();
-  const addRow = () => setDraft(d=>({...d,rows:[...d.rows,{id:uid(),height:42,cells:{}}]}));
+  const addRow = () => setDraft(d=>({...d,rows:[...d.rows,{id:uid(),height:42,cells:Object.fromEntries(d.columns.map(c=>[c.id,c.type==="attachment"?[]:c.defaultValue||""]))}]}));
   const addColumn = () => setDraft(d=>({...d,columns:[...d.columns,{id:uid(),name:"Column",type:"text",width:180}]}));
   const uploadCell = async (rid,cid,files) => {
     setUploading(true); setError("");
