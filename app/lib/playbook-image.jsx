@@ -561,14 +561,15 @@ export function buildPlaybookImage(payload = {}) {
      its ends on the cards whatever height they turn out to be. */
   const branchConnector = (nextRow, width) => {
     const count = nextRow.row.length;
-    const centre = (k) => RAIL + k * (nextRow.cardWidth + ROW_GAP) + nextRow.cardWidth / 2;
+    /* Whole pixels, so every line in the picture carries the same weight. */
+    const centre = (k) => Math.round(RAIL + k * (nextRow.cardWidth + ROW_GAP) + nextRow.cardWidth / 2);
     const mid = BRANCH_H / 2 - 1;
     const bar = (style, key) => <div key={key} style={{ position: "absolute", backgroundColor: GUIDE.decision, ...style }} />;
     return (
       <div style={{ display: "flex", position: "relative", width: width + RAIL, height: BRANCH_H, flexShrink: 0 }}>
         {/* the rail beside the cards carries on past the connector */}
         <div style={{ position: "absolute", left: DOT / 2 - 1, top: 0, height: BRANCH_H, width: 2, backgroundColor: C.border }} />
-        {bar({ left: RAIL + width / 2 - 1, top: 0, height: mid + 2, width: 2 }, "stem")}
+        {bar({ left: Math.round(RAIL + width / 2) - 1, top: 0, height: mid + 2, width: 2 }, "stem")}
         {bar({ left: centre(0) - 1, top: mid, width: centre(count - 1) - centre(0) + 2, height: 2 }, "rail")}
         {nextRow.row.map((_, k) => bar({ left: centre(k) - 1, top: mid, height: BRANCH_H - mid, width: 2 }, `drop${k}`))}
       </div>
