@@ -104,6 +104,14 @@ select:not(.appearance-none) {
 .tp-fan { display: flex; gap: 18px; align-items: stretch; position: relative; }
 .tp-fan > .tp-fan-cell { flex: 1 1 0; min-width: 0; }
 
+/* The first cell of a row holds the number rail inside it, so it needs that
+   width on top of its share of the row. Without this the first card comes out
+   44px narrower than the one beside it, which is the sort of thing you only
+   notice once and then cannot stop noticing. */
+@media (min-width: 761px) {
+  .tp-fan > .tp-fan-cell:first-child { flex-basis: 44px; }
+}
+
 @media (max-width: 760px) {
   .tp-fan { flex-direction: column; gap: 12px; }
   .tp-fan > .tp-fan-cell + .tp-fan-cell { padding-left: 44px; }
@@ -117,18 +125,16 @@ select:not(.appearance-none) {
 
 /* The connector under a decision card in a guide.
 
-   A trunk drops from the card's centre, then a rail reaches out to the centre
-   of each branch card below. The cells here mirror the card row exactly, same
-   gap and same widths, and each one carries the offset of its card's own
-   number rail, so the drops land on the cards rather than near them. */
+   A trunk drops from the decision card's centre, a rail reaches across, and a
+   drop falls onto the top edge of each branch card. The whole piece begins
+   where the cards begin, past the number rail, so one width serves every bar
+   and the drops land square on the cards. */
 .tp-branch { position: relative; }
-.tp-branch-cells { display: flex; gap: 18px; height: 100%; }
-.tp-branch-cells > * { flex: 1 1 0; min-width: 0; position: relative; }
-.tp-branch-trunk { position: absolute; top: 0; height: 12px; width: 2px; transform: translateX(-50%); }
 
 @media (max-width: 760px) {
-  /* The branch cards stack on a phone, so there is no fan to draw: the trunk
-     alone carries on down to the first of them. */
-  .tp-branch-cells { display: none; }
-  .tp-branch-trunk { height: 100%; }
+  /* The branch cards stack on a phone, so there is no fan to draw: a single
+     line carries on down the number rail to the first of them. */
+  .tp-branch { margin-left: 0 !important; width: 100% !important; }
+  .tp-branch > .tp-branch-fan { display: none; }
+  .tp-branch > .tp-branch-trunk { left: 15px !important; height: 100% !important; }
 }
