@@ -450,71 +450,80 @@ export function buildPlaybookImage(payload = {}) {
 
   /* Number markers sit above the continuous timeline path. Standard steps
      keep their status-coloured circle; guide decisions use the board's diamond. */
-  const railPlain = (step) => (
-    <div style={{
-      display: "flex", alignItems: "flex-start", justifyContent: "flex-start",
-      width: RAIL, height: DOT, flexShrink: 0, marginRight: 0,
-      position: "relative", zIndex: 3,
-    }}>
+  const railPlain = (step) => {
+    const digits = String(step.no ?? "").length;
+    return (
       <div style={{
-        display: "flex", alignItems: "center", justifyContent: "center",
-        width: DOT, height: DOT, borderRadius: DOT / 2, flexShrink: 0,
-        backgroundColor: step.done ? (step.statusColor || "#3FA37A") : C.card,
-        border: `2px solid ${step.statusColor || C.muted}`,
+        display: "flex", alignItems: "flex-start", justifyContent: "flex-start",
+        width: RAIL, height: DOT, flexShrink: 0, marginRight: 0,
+        position: "relative", zIndex: 3,
       }}>
-        <div style={{ display: "flex", fontSize: 11, fontWeight: 700, color: step.done ? "#fff" : (step.statusColor || C.muted) }}>
-          {step.no || ""}
+        <div style={{ position: "relative", width: DOT, height: DOT, flex: "none", display: "flex" }}>
+          <div style={{
+            position: "absolute", top: 0, left: 0, display: "flex",
+            width: DOT, height: DOT, borderRadius: DOT / 2, boxSizing: "border-box",
+            backgroundColor: step.done ? (step.statusColor || "#3FA37A") : C.card,
+            border: `2px solid ${step.statusColor || C.muted}`,
+          }} />
+          {markerNumber(step, step.done ? "#fff" : (step.statusColor || C.muted),
+            digits > 3 ? 7 : digits > 2 ? 8 : digits > 1 ? 10 : 11)}
         </div>
       </div>
-    </div>
+    );
+  };
+
+  /* The number inside a marker.
+
+     It gets a box the exact size of the marker and a line box to match, so the
+     digits sit on the font's own centre rather than wherever a short line box
+     happens to land, and a diamond's number lines up with a circle's. */
+  const markerNumber = (step, color, size) => (
+    <div style={{
+      /* Satori sets a line's baseline a pixel higher than a browser does, and
+         rounds a centred line to the half pixel below. The box is nudged by
+         that much, measured against real renders the same way the card
+         heights were, so the digits sit in the middle of the marker. */
+      position: "absolute", top: 1, left: 0.5, width: DOT, height: DOT,
+      display: "flex", alignItems: "center", justifyContent: "center",
+      color, fontSize: size, fontWeight: 700, lineHeight: DOT / size,
+      fontFamily: "inherit",
+    }}>{step.no || ""}</div>
   );
 
   const guideRail = (step) => {
     const accent = step.decision ? GUIDE.decision : GUIDE.step;
     const digits = String(step.no ?? "").length;
-    /* Match the live page: the diamond fits the same 30px the circles use, so
-       the markers stay on one line down the page. A square of this side turned
-       45 degrees measures 29.6 across the points once its stroke is counted.
-       The number keeps a readable size instead of shrinking with each digit. */
-    const diamondSize = 19.5;
+    /* The diamond fills the same 30px the circles use, so the markers stay on
+       one line down the page. The number keeps a readable size instead of
+       shrinking with every digit. */
     const numberSize = digits > 2 ? 9.5 : 11;
     return (
       <div style={{
         display: "flex", alignItems: "center", justifyContent: "flex-start",
         width: RAIL, height: DOT, flexShrink: 0, position: "relative", zIndex: 3,
       }}>
-        {step.decision ? (
-          /* Flex boxes rather than inline SVG: the live page draws the diamond
-             as a path, but Satori is stricter about SVG and would rather fail
-             the whole export than a corner of it. Both layers sit on the same
-             fixed 30px centre. */
-          <div style={{
-            position: "relative", width: DOT, height: DOT, flex: "none",
-            display: "flex", alignItems: "center", justifyContent: "center",
-            overflow: "visible",
-          }}>
+        <div style={{
+          position: "relative", width: DOT, height: DOT, flex: "none",
+          display: "flex", overflow: "visible",
+        }}>
+          {step.decision ? (
+            /* The very path the live page draws, rather than a square turned
+               45 degrees: a rotation leaves the shape a pixel off centre here,
+               and the point of this is that the two look the same. */
+            <svg width={DOT} height={DOT} viewBox="0 0 30 30"
+              style={{ position: "absolute", top: 0, left: 0 }}>
+              <path d="M15 2 28 15 15 28 2 15Z" fill={C.card} stroke={accent} strokeWidth="2" strokeLinejoin="round" />
+            </svg>
+          ) : (
             <div style={{
-              position: "absolute", width: diamondSize, height: diamondSize,
-              boxSizing: "border-box", border: `2px solid ${accent}`,
-              borderRadius: 3.5, backgroundColor: C.card,
-              transform: "rotate(45deg)",
+              position: "absolute", top: 0, left: 0, display: "flex",
+              width: DOT, height: DOT, borderRadius: DOT / 2,
+              boxSizing: "border-box", backgroundColor: C.card,
+              border: `2px solid ${accent}`,
             }} />
-            <div style={{
-              position: "absolute", top: 0, left: 0, width: DOT, height: DOT, display: "flex",
-              alignItems: "center", justifyContent: "center",
-              color: accent, fontSize: numberSize, fontWeight: 700,
-              lineHeight: 1, fontFamily: "inherit",
-            }}>{step.no || ""}</div>
-          </div>
-        ) : (
-          <div style={{
-            display: "flex", alignItems: "center", justifyContent: "center",
-            width: DOT, height: DOT, borderRadius: DOT / 2, flexShrink: 0,
-            backgroundColor: C.card, border: `2px solid ${accent}`,
-          }}>
-            <div style={{ display: "flex", fontSize: digits > 3 ? 7 : digits > 2 ? 8 : digits > 1 ? 10 : 11, fontWeight: 700, color: accent }}>{step.no || ""}</div>
-          </div>
-        )}
+          )}
+          {markerNumber(step, accent, step.decision ? numberSize : (digits > 3 ? 7 : digits > 2 ? 8 : digits > 1 ? 10 : 11))}
+        </div>
       </div>
     );
   };
