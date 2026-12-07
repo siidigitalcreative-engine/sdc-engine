@@ -12,6 +12,10 @@ import { Check, ChevronDown, ChevronRight, Clock, Lock, Puzzle } from "lucide-re
    PIN, arrives as a closed strip with a count and no cards at all. */
 
 const ROW_GAP = 18;
+const RAIL_W = 44;     // the 30px marker plus the 14px gutter before a card
+const BRANCH_H = 36;   // the room a decision's connector takes
+const BRANCH = "#E0A93C";
+const STEP_ACCENT = "#F0784B";
 const C = {
   page: "#141217", card: "#1B191F", col: "#201E26", border: "#2E2B35", grid: "#3A3740",
   text: "#ECEAEF", text2: "#B4B0BB", muted: "#8A8693", faint: "#6B6775",
@@ -48,6 +52,101 @@ function ToolChip({ tool }) {
         : <span className="flex items-center justify-center rounded font-bold" style={{ width: 15, height: 15, fontSize: 9, background: C.grid, color: C.muted }}>{(tool.name || "?").charAt(0).toUpperCase()}</span>}
       {tool.name}
     </a>
+  );
+}
+
+/* A guide's card: what the board shows for a step or a decision in a guide,
+   which is a reading card rather than a piece of work with a status. */
+function GuideCard({ step }) {
+  const accent = step.decision ? BRANCH : STEP_ACCENT;
+  return (
+    <div className="rounded-2xl px-4 py-3.5"
+      style={step.decision
+        ? { background: "rgba(224,169,60,0.06)", border: `1px dashed ${BRANCH}` }
+        : { background: C.card, border: `1px solid ${C.border}` }}>
+      <div className="flex items-center gap-2 flex-wrap">
+        <Chip color={accent} soft={step.decision ? "rgba(224,169,60,0.15)" : C.col}>{step.decision ? "Decision" : "Step"}</Chip>
+        {step.deptName && <Chip color={step.deptColor} soft={`${step.deptColor}1F`}>{step.deptName}</Chip>}
+      </div>
+      <p className="text-[15px] font-semibold leading-snug mt-2" style={{ color: C.text }}>{step.title}</p>
+      {step.desc && <p className="text-[13px] leading-relaxed mt-1.5 whitespace-pre-wrap" style={{ color: C.text2 }}>{step.desc}</p>}
+      {step.notes && (
+        <p className="text-[13px] leading-relaxed mt-2.5 rounded-xl px-3 py-2.5 whitespace-pre-wrap"
+          style={{ background: C.col, color: C.text2 }}>{step.notes}</p>
+      )}
+      {step.images?.length > 0 && (
+        <div className="flex flex-wrap gap-2 mt-3">
+          {step.images.map((im, i) => (
+            <img key={i} src={im.url} alt={im.caption || ""} title={im.caption || ""}
+              style={{ width: 128, height: 96, objectFit: "cover", borderRadius: 12, display: "block", border: `1px solid ${C.border}` }} />
+          ))}
+        </div>
+      )}
+      {step.tools?.length > 0 && (
+        <div className="flex items-center gap-1.5 flex-wrap mt-3">
+          {step.tools.map((t, i) => <ToolChip key={i} tool={t} />)}
+        </div>
+      )}
+      {step.links?.length > 0 && (
+        <div className="flex items-center gap-1.5 flex-wrap mt-2">
+          {step.links.map((l, i) => (
+            <a key={i} href={l.url} target="_blank" rel="noopener noreferrer"
+              className="rounded-full px-2.5 py-1 text-xs font-medium tp-clip"
+              style={{ background: C.col, color: C.text2 }}>{l.label || l.url}</a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* The marker beside a card: a diamond for a decision, a circle otherwise, both
+   30px across so they line up down the page however the cards differ. */
+function Marker({ step, trails }) {
+  const guide = !!step.guide;
+  const accent = step.decision ? BRANCH : guide ? STEP_ACCENT : step.statusColor;
+  const digits = String(step.no ?? "").length;
+  return (
+    <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
+      {step.decision ? (
+        <span className="shrink-0 flex items-center justify-center" style={{ width: 30, height: 30, position: "relative" }}>
+          <svg aria-hidden="true" width="30" height="30" viewBox="0 0 30 30" style={{ position: "absolute", inset: 0, display: "block" }}>
+            <path d="M15 2 28 15 15 28 2 15Z" fill={C.card} stroke={accent} strokeWidth="2" strokeLinejoin="round" />
+          </svg>
+          <span className="font-semibold tabular-nums"
+            style={{ position: "relative", color: accent, lineHeight: 1, fontSize: digits > 2 ? 9.5 : 11.5 }}>{step.no}</span>
+        </span>
+      ) : (
+        <span className="rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
+          style={{
+            height: 30, width: 30, border: `2px solid ${accent}`,
+            background: !guide && step.done ? accent : C.card,
+            color: !guide && step.done ? "#fff" : accent,
+          }}>
+          {!guide && step.done ? <Check size={14} /> : step.no}
+        </span>
+      )}
+      {trails && <span className="flex-1" style={{ width: 2, background: C.grid, minHeight: 14, marginBottom: -ROW_GAP }} />}
+    </div>
+  );
+}
+
+/* The connector between a decision and its answers, drawn the way the board
+   draws it: a stem from the card, a rail across, a drop onto each card. */
+function BranchConnector({ count }) {
+  const card = `((100% - ${(count - 1) * ROW_GAP}px) / ${count})`;
+  const centre = (k) => `calc(${k} * (${card} + ${ROW_GAP}px) + ${card} / 2)`;
+  const bar = { position: "absolute", background: BRANCH, borderRadius: 1 };
+  const mid = BRANCH_H / 2 - 1;
+  return (
+    <div aria-hidden="true" className="tp-branch"
+      style={{ height: BRANCH_H, marginLeft: RAIL_W, width: `calc(100% - ${RAIL_W}px)` }}>
+      <span className="tp-branch-trunk" style={{ ...bar, left: "50%", top: 0, height: mid + 2, width: 2, transform: "translateX(-50%)" }} />
+      <span className="tp-branch-fan" style={{ ...bar, top: mid, height: 2, left: `calc(${centre(0)} - 1px)`, right: `calc(100% - (${centre(count - 1)}) - 1px)` }} />
+      {Array.from({ length: count }, (_, k) => (
+        <span key={k} className="tp-branch-fan" style={{ ...bar, top: mid, bottom: 0, width: 2, left: centre(k), transform: "translateX(-50%)" }} />
+      ))}
+    </div>
   );
 }
 
@@ -228,44 +327,47 @@ export default function PublicPlaybookPage() {
                     </div>
                   ) : lane.rows.map((row, ri) => {
                     const last = si === playbook.stages.length - 1 && li === stage.lanes.length - 1 && ri === lane.rows.length - 1;
-                    return (
-                      <div key={ri}>
-                        {ri > 0 && (
-                          <div aria-hidden="true" style={{ height: ROW_GAP, marginLeft: 44, position: "relative" }}>
-                            <svg viewBox="0 0 1000 18" preserveAspectRatio="none"
-                              style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
-                              <path d="M 500 0 V 9" fill="none" stroke={C.grid} strokeWidth="2" strokeLinecap="round" />
-                              {row.length > 1 && <path d={`M ${500 / row.length} 9 H ${1000 - 500 / row.length}`} fill="none" stroke={C.grid} strokeWidth="2" strokeLinecap="round" />}
-                              {row.map((_, k) => {
-                                const x = (k + 0.5) * 1000 / row.length;
-                                return <path key={k} d={`M ${x} 9 V 18`} fill="none" stroke={C.grid} strokeWidth="2" strokeLinecap="round" />;
-                              })}
-                            </svg>
-                          </div>
-                        )}
-                        <div className="tp-fan" style={{ marginBottom: 0 }}>
+                    const guide = playbook.type === "guide";
+                    const prevRow = lane.rows[ri - 1] || [];
+                    const nextRow = lane.rows[ri + 1] || [];
+                    /* A decision's answers hang from a connector; cards that
+                       simply share a row run at the same time and are boxed.
+                       Both are drawn the way the board draws them. */
+                    const branches = guide && row.length === 1 && !!row[0]?.decision && nextRow.length > 1;
+                    const alternatives = guide && row.length > 1 && prevRow.length === 1 && !!prevRow[0]?.decision;
+                    const cards = (
+                      <div className="tp-fan" style={{ marginBottom: 0 }}>
                         {row.map((step, k) => (
                           <div key={k} className="tp-fan-cell" style={{ display: "flex", gap: 14 }}>
-                            {step.no ? (
-                              <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
-                                <span className="rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
-                                  style={{ height: 30, width: 30, background: step.done ? step.statusColor : C.card, color: step.done ? "#fff" : step.statusColor, border: `2px solid ${step.statusColor}` }}>
-                                  {step.done ? <Check size={14} /> : step.no}
-                                </span>
-                                {!last && <span className="flex-1" style={{ width: 2, background: C.grid, minHeight: 14, marginBottom: -ROW_GAP }} />}
-                              </div>
-                            ) : null}
+                            {step.no ? <Marker step={step} trails={!last} /> : null}
                             <div className="flex-1 min-w-0">
-                              {!playbook.hideDates && step.when && (
+                              {!playbook.hideDates && step.when && !step.guide && (
                                 <p className="text-[11px] font-medium mb-1.5" style={{ color: C.muted }}>
                                   Target {step.when.day}, {step.when.time}
                                 </p>
                               )}
-                              <Card step={step} subtasksOpen={playbook.subtasksOpen} />
+                              {step.guide
+                                ? <GuideCard step={step} />
+                                : <Card step={step} subtasksOpen={playbook.subtasksOpen} />}
                             </div>
                           </div>
                         ))}
-                        </div>
+                      </div>
+                    );
+                    return (
+                      <div key={ri}>
+                        {/* the connector below a decision already fills the gap */}
+                        {ri > 0 && !alternatives && <div aria-hidden="true" style={{ height: ROW_GAP }} />}
+                        {row.length > 1 && !alternatives ? (
+                          <div style={{ position: "relative" }}>
+                            <span aria-hidden className="rounded-2xl" style={{
+                              position: "absolute", inset: -7, pointerEvents: "none",
+                              border: "1px dashed rgba(229,62,48,.3)", background: "rgba(229,62,48,.035)",
+                            }} />
+                            {cards}
+                          </div>
+                        ) : cards}
+                        {branches && <BranchConnector count={nextRow.length} />}
                       </div>
                     );
                   })}
