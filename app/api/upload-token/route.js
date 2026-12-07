@@ -14,11 +14,12 @@ export async function POST(request) {
     const jsonResponse = await handleUpload({
       body,
       request,
-      onBeforeGenerateToken: async () => {
+      onBeforeGenerateToken: async (pathname) => {
         const actor = await getAuthenticatedMember(request);
         if (!actor) throw new Error("Unauthorized.");
         return {
-          access: "public",
+          access: pathname.startsWith("sdc/tables/") ? "private" : "public",
+          ...(pathname.startsWith("sdc/tables/") ? { allowedContentTypes: ["image/*", "video/*"] } : {}),
           addRandomSuffix: true,
           /* The browser uploads straight to Blob storage, so nothing passes
              through this server and a large file costs it nothing. The ceiling
