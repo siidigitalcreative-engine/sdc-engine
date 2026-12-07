@@ -47,6 +47,8 @@ const ROW_GAP = 18;
 /* A guide's decision colour, shared by the diamond marker, the card and the
    connector that fans out below it, so the three read as one thing. */
 const BRANCH = "#E0A93C";
+const BRANCH_H = 36;   // the room the connector takes between a decision and its branches
+const RAIL_W = 44;     // the 30px number marker plus the 14px gutter before a card
 
 const field = { background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text)" };
 const panel = { background: "var(--card)", border: "1px solid var(--border)" };
@@ -1805,7 +1807,10 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
     );
   };
 
-  const stepRow = (item, i) => {
+  /* gapBelow is the room between this row and the next: the usual spacer, or
+     the taller connector when a decision's answers come next. The rail line
+     reaches across it so the markers stay joined all the way down. */
+  const stepRow = (item, i, gapBelow = ROW_GAP) => {
     /* A card from a section this person may not read. It keeps its place and
        its number so the board still matches everyone else's. */
     if (item.locked) {
@@ -1871,7 +1876,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                 <span className="rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
                   style={{ height: 30, width: 30, background: "var(--card)", color: accent, border: `2px solid ${accent}` }}>{num}</span>
               )}
-              {!last && <span className="flex-1" style={{ width: 2, background: "var(--grid)", minHeight: 14, marginBottom: -ROW_GAP }} />}
+              {!last && <span className="flex-1" style={{ width: 2, background: "var(--grid)", minHeight: 14, marginBottom: -gapBelow }} />}
             </div>
           ) : null}
 
@@ -1957,7 +1962,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
             {/* The negative margin carries the line down through the gap below
                 the row, so it runs into the next number rather than stopping
                 at the bottom of this card. */}
-            {!last && <span className="flex-1" style={{ width: 2, background: "var(--grid)", minHeight: 14, marginBottom: -ROW_GAP }} />}
+            {!last && <span className="flex-1" style={{ width: 2, background: "var(--grid)", minHeight: 14, marginBottom: -gapBelow }} />}
           </div>
         ) : null}
 
@@ -2182,11 +2187,17 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                   const fan = row.length > 1;
                   const nextRow = allRows[ri + 1] || [];
                   const branches = flow.type === "guide" && row.length === 1 && !!row[0].item.decision && nextRow.length > 1;
+                  /* The cards under a decision are alternatives, so they get
+                     the connector rather than the box that marks work running
+                     at the same time. */
+                  const prevRow = allRows[ri - 1] || [];
+                  const isBranchRow = flow.type === "guide" && fan
+                    && prevRow.length === 1 && !!prevRow[0]?.item?.decision;
                   const line = (
                     <div className="tp-fan">
                       {row.map(({ item, index }) => (
                         <Fragment key={item.id}>
-                          <div className="tp-fan-cell">{stepRow(item, index)}</div>
+                          <div className="tp-fan-cell">{stepRow(item, index, branches ? BRANCH_H : ROW_GAP)}</div>
                           {drag && drag.id !== item.id && besideTarget(index)}
                         </Fragment>
                       ))}
@@ -2194,7 +2205,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                   );
                   return (
                     <Fragment key={row[0].item.id}>
-                      {fan ? (
+                      {fan && !isBranchRow ? (
                         /* A fan-out: every card in the row starts together. The
                            marker is drawn over the row rather than around it,
                            so it takes no space of its own and the numbers stay
@@ -2207,35 +2218,34 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                           {line}
                         </div>
                       ) : line}
-                      {branches && (
-                        /* The trunk leaves the decision card's centre, the
-                           rail reaches each branch card's centre, and a drop
-                           falls to each one. Two cards or six, the shape
-                           follows the row below rather than guessing at it. */
-                        <div aria-hidden="true" className="tp-branch" style={{ height: 32 }}>
-                          <span className="tp-branch-trunk" style={{ left: "calc(50% + 22px)", background: BRANCH }} />
-                          <div className="tp-branch-cells">
+                      {branches && (() => {
+                        /* The connector under a decision.
+
+                           Every card in a row is the same width, and they all
+                           begin past the number rail, so one formula gives the
+                           centre of each: the lines are placed from the real
+                           geometry rather than stitched out of per-cell pieces,
+                           which is what keeps the drops identical and square
+                           under the cards however many there are. */
+                        const n = nextRow.length;
+                        const card = `((100% - ${(n - 1) * ROW_GAP}px) / ${n})`;
+                        const centre = (k) => `calc(${k} * (${card} + ${ROW_GAP}px) + ${card} / 2)`;
+                        const bar = { position: "absolute", background: BRANCH, borderRadius: 1 };
+                        const mid = BRANCH_H / 2 - 1;
+                        return (
+                          <div aria-hidden="true" className="tp-branch"
+                            style={{ height: BRANCH_H, marginLeft: RAIL_W, width: `calc(100% - ${RAIL_W}px)` }}>
+                            {/* down from the decision card, which fills this width on its own */}
+                            <span className="tp-branch-trunk" style={{ ...bar, left: "50%", top: 0, height: mid + 2, width: 2, transform: "translateX(-50%)" }} />
+                            {/* across, from the first card's centre to the last */}
+                            <span className="tp-branch-fan" style={{ ...bar, top: mid, height: 2, left: `calc(${centre(0)} - 1px)`, right: `calc(100% - (${centre(n - 1)}) - 1px)` }} />
+                            {/* and down onto the top edge of each one */}
                             {nextRow.map(({ item: child }, k) => (
-                              <span key={child.id}>
-                                {/* The first card in a row carries the number,
-                                    so its card starts past the rail. The rest
-                                    begin at the edge of their cell. */}
-                                <span style={{ position: "absolute", inset: 0, left: stepNo[child.id] ? 44 : 0 }}>
-                                  <span style={{
-                                    position: "absolute", top: 11, height: 2, background: BRANCH,
-                                    left: k === 0 ? "50%" : -9,
-                                    right: k === nextRow.length - 1 ? "50%" : -9,
-                                  }} />
-                                  <span style={{
-                                    position: "absolute", top: 11, bottom: 0, left: "50%",
-                                    width: 2, background: BRANCH, transform: "translateX(-50%)",
-                                  }} />
-                                </span>
-                              </span>
+                              <span key={child.id} className="tp-branch-fan" style={{ ...bar, top: mid, bottom: 0, width: 2, left: centre(k), transform: "translateX(-50%)" }} />
                             ))}
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
                       {/* The decision connector already occupies the full
                           gap to its branch cards. Do not add the normal 18px
                           row spacer after it; keep the drop target expandable
