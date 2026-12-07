@@ -121,7 +121,6 @@ function PricingInner() {
   const [uploading,setUploading] = useState(false);
   const uid = () => crypto.randomUUID();
   const addRow = () => setDraft(d=>({...d,rows:[...d.rows,{id:uid(),height:42,cells:Object.fromEntries(d.columns.map(c=>[c.id,c.type==="attachment"?[]:c.defaultValue||""]))}]}));
-  const addColumn = () => setDraft(d=>({...d,columns:[...d.columns,{id:uid(),name:"Column",type:"text",width:180}]}));
   const uploadCell = async (rid,cid,files) => {
     setUploading(true); setError("");
     try {
@@ -361,8 +360,6 @@ function PricingInner() {
 
                 <TableGrid data={editing ? draft : sheet} editing={editing} disabled={busy || uploading} onChange={setDraft} onUpload={uploadCell} />
                 {editing && <div className="flex gap-3 mt-3 text-xs" style={{color:"var(--text-2)"}}>
-                  <button onClick={addRow} disabled={uploading}><Plus size={13} className="inline"/> Add row</button>
-                  <button onClick={addColumn} disabled={uploading}><Plus size={13} className="inline"/> Add column</button>
                   <span>{uploading?"Uploading…":"Changes are saved when you press Save changes."}</span>
                 </div>}
 
