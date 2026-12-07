@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Check, ChevronDown, ChevronRight, Clock, Lock, Puzzle } from "lucide-react";
+import BranchConnector, { BRANCH_COLOR as BRANCH } from "../../../BranchConnector";
 
 /* A playbook behind a public link: the board, read only.
 
@@ -12,9 +13,6 @@ import { Check, ChevronDown, ChevronRight, Clock, Lock, Puzzle } from "lucide-re
    PIN, arrives as a closed strip with a count and no cards at all. */
 
 const ROW_GAP = 18;
-const RAIL_W = 44;     // the 30px marker plus the 14px gutter before a card
-const BRANCH_H = 36;   // the room a decision's connector takes
-const BRANCH = "#E0A93C";
 const STEP_ACCENT = "#F0784B";
 const C = {
   page: "#141217", card: "#1B191F", col: "#201E26", border: "#2E2B35", grid: "#3A3740",
@@ -127,25 +125,6 @@ function Marker({ step, trails }) {
         </span>
       )}
       {trails && <span className="flex-1" style={{ width: 2, background: C.grid, minHeight: 14, marginBottom: -ROW_GAP }} />}
-    </div>
-  );
-}
-
-/* The connector between a decision and its answers, drawn the way the board
-   draws it: a stem from the card, a rail across, a drop onto each card. */
-function BranchConnector({ count }) {
-  const card = `((100% - ${(count - 1) * ROW_GAP}px) / ${count})`;
-  const centre = (k) => `calc(${k} * (${card} + ${ROW_GAP}px) + ${card} / 2)`;
-  const bar = { position: "absolute", background: BRANCH, borderRadius: 1 };
-  const mid = BRANCH_H / 2 - 1;
-  return (
-    <div aria-hidden="true" className="tp-branch"
-      style={{ height: BRANCH_H, marginLeft: RAIL_W, width: `calc(100% - ${RAIL_W}px)` }}>
-      <span className="tp-branch-trunk" style={{ ...bar, left: "50%", top: 0, height: mid + 2, width: 2, transform: "translateX(-50%)" }} />
-      <span className="tp-branch-fan" style={{ ...bar, top: mid, height: 2, left: `calc(${centre(0)} - 1px)`, right: `calc(100% - (${centre(count - 1)}) - 1px)` }} />
-      {Array.from({ length: count }, (_, k) => (
-        <span key={k} className="tp-branch-fan" style={{ ...bar, top: mid, bottom: 0, width: 2, left: centre(k), transform: "translateX(-50%)" }} />
-      ))}
     </div>
   );
 }
