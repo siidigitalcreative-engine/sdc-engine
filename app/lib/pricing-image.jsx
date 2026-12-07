@@ -25,6 +25,7 @@ function fit(text, width, size) {
 
 export function buildPricingImage(payload = {}) {
   const sheet = payload.sheet || {};
+  if (payload.rowOnly && Array.isArray(sheet.columns)) return buildRecordImage(payload);
   if (Array.isArray(sheet.columns)) return buildGridImage(payload);
   const rows = (Array.isArray(sheet.rows) ? sheet.rows : [])
     .map((row) => ({ ...row, tiers: Array.isArray(row.tiers) && row.tiers.length ? row.tiers : [{ pieces: "", price: "" }] }));
@@ -132,5 +133,23 @@ function buildGridImage({sheet,stamp}) {
  if(width>8192||height>8192||width*height>16000000) throw new Error("Table is too large for a single PNG. Reduce dimensions before exporting.");
  const box=(w,h)=>({display:"flex",width:w,height:h,padding:8,borderRight:`1px solid ${C.border}`,borderBottom:`1px solid ${C.border}`,overflow:"hidden",fontSize:13});
  const element=<div style={{display:"flex",flexDirection:"column",width,height,background:C.page,color:C.text,padding:34,fontFamily:"Inter, InterExt"}}><div style={{display:"flex",fontSize:24,fontWeight:700}}>{fit(sheet.name,width-68,24)}</div><div style={{display:"flex",fontSize:12,color:C.muted,marginBottom:12}}>{fit([sheet.note,stamp].filter(Boolean).join(" · "),width-68,12)}</div><div style={{display:"flex",background:C.card}}>{columns.map((c,i)=><div key={c.id} style={{...box(widths[i],34),fontWeight:700}}>{fit(c.name,widths[i],13)}</div>)}</div>{rows.map((r,j)=><div key={r.id} style={{display:"flex",background:C.card}}>{columns.map((c,i)=>{let v=r.cells?.[c.id];if(c.type==="single")v=(c.options||[]).find(o=>o.id===v)?.label||"";if(c.type==="date"&&/^\d{4}-\d{2}-\d{2}$/.test(v||"")){const [y,m,d]=v.split("-");v=(c.dateFormat||"YYYY/MM/DD").replace("YYYY",y).replace("MM",m).replace("DD",d);}return <div key={c.id} style={box(widths[i],heights[j])}>{fit(Array.isArray(v)?v.map(f=>`${f.type?.startsWith("video/")?"Video":"Image"}: ${f.name}`).join(", "):v,widths[i],13)}</div>;})}</div>)}</div>;
+ return {element,width,height};
+}
+
+function buildRecordImage({sheet,stamp}) {
+ const row=sheet.rows?.[0] || {};
+ const wrap=(value,limit)=>String(value??"").split("\n").flatMap(line=>{const chars=Array.from(line);const lines=[];for(let i=0;i<chars.length;i+=limit)lines.push(chars.slice(i,i+limit).join(""));return lines.length?lines:[""];});
+ const fields=sheet.columns.map(c=>{
+  let v=row.cells?.[c.id];
+  if(c.type==="single")v=(c.options||[]).find(o=>o.id===v)?.label||"";
+  if(c.type==="date"&&/^\d{4}-\d{2}-\d{2}$/.test(v||"")){const [y,m,d]=v.split("-");v=(c.dateFormat||"YYYY/MM/DD").replace("YYYY",y).replace("MM",m).replace("DD",d);}
+  if(Array.isArray(v))v=v.map(f=>`${f.type?.startsWith("video/")?"Video":"Image"}: ${f.name}`).join("\n");
+  const labels=wrap(c.name,36),lines=wrap(v||"—",36);
+  return {id:c.id,labels,lines,height:24+labels.length*20+lines.length*24};
+ });
+ const title=wrap(sheet.name||"Table",28);
+ const width=720,height=100+title.length*32+fields.reduce((n,f)=>n+f.height,0);
+ if(height>8192)throw new Error("This record is too large for a single PNG.");
+ const element=<div style={{display:"flex",flexDirection:"column",width,height,padding:34,background:C.page,color:C.text,fontFamily:"Inter, InterExt"}}>{title.map((line,j)=><div key={j} style={{display:"flex",fontSize:26,height:32,fontWeight:700}}>{line}</div>)}<div style={{display:"flex",fontSize:13,color:C.muted,marginBottom:16}}>{stamp||""}</div>{fields.map(f=><div key={f.id} style={{display:"flex",flexDirection:"column",height:f.height,padding:12,background:C.card,borderBottom:`1px solid ${C.border}`}}>{f.labels.map((line,j)=><div key={j} style={{display:"flex",fontSize:14,height:20,color:C.muted,fontWeight:700}}>{line}</div>)}{f.lines.map((line,j)=><div key={j} style={{display:"flex",fontSize:18,height:24}}>{line}</div>)}</div>)}</div>;
  return {element,width,height};
 }
