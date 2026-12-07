@@ -128,12 +128,20 @@ export function buildPricingImage(payload = {}) {
 function buildGridImage({sheet,stamp}) {
  const columns=sheet.columns,rows=sheet.rows||[];
  const widths=columns.map(c=>Math.max(80,Math.min(4000,Number(c.width)||180)));
- const heights=rows.map(r=>Math.max(32,Math.min(4000,Number(r.height)||42)));
+ const heights=rows.map(r=>Math.max(32,Math.min(4000,Number(r.height)||42),...columns.map((c,i)=>{const v=r.cells?.[c.id];return Array.isArray(v)?16+v.reduce((n,f)=>n+22+(mediaPreview(f,widths[i]-16,240)?.height||0),0):0;})));
  const width=Math.max(360,widths.reduce((a,b)=>a+b,0)+68),height=150+heights.reduce((a,b)=>a+b,0);
  if(width>8192||height>8192||width*height>16000000) throw new Error("Table is too large for a single PNG. Reduce dimensions before exporting.");
  const box=(w,h)=>({display:"flex",width:w,height:h,padding:8,borderRight:`1px solid ${C.border}`,borderBottom:`1px solid ${C.border}`,overflow:"hidden",fontSize:13});
- const element=<div style={{display:"flex",flexDirection:"column",width,height,background:C.page,color:C.text,padding:34,fontFamily:"Inter, InterExt"}}><div style={{display:"flex",fontSize:24,fontWeight:700}}>{fit(sheet.name,width-68,24)}</div><div style={{display:"flex",fontSize:12,color:C.muted,marginBottom:12}}>{fit([sheet.note,stamp].filter(Boolean).join(" · "),width-68,12)}</div><div style={{display:"flex",background:C.card}}>{columns.map((c,i)=><div key={c.id} style={{...box(widths[i],34),fontWeight:700}}>{fit(c.name,widths[i],13)}</div>)}</div>{rows.map((r,j)=><div key={r.id} style={{display:"flex",background:C.card}}>{columns.map((c,i)=>{let v=r.cells?.[c.id];if(c.type==="single")v=(c.options||[]).find(o=>o.id===v)?.label||"";if(c.type==="date"&&/^\d{4}-\d{2}-\d{2}$/.test(v||"")){const [y,m,d]=v.split("-");v=(c.dateFormat||"YYYY/MM/DD").replace("YYYY",y).replace("MM",m).replace("DD",d);}return <div key={c.id} style={box(widths[i],heights[j])}>{fit(Array.isArray(v)?v.map(f=>`${f.type?.startsWith("video/")?"Video":"Image"}: ${f.name}`).join(", "):v,widths[i],13)}</div>;})}</div>)}</div>;
+ const element=<div style={{display:"flex",flexDirection:"column",width,height,background:C.page,color:C.text,padding:34,fontFamily:"Inter, InterExt"}}><div style={{display:"flex",fontSize:24,fontWeight:700}}>{fit(sheet.name,width-68,24)}</div><div style={{display:"flex",fontSize:12,color:C.muted,marginBottom:12}}>{fit([sheet.note,stamp].filter(Boolean).join(" · "),width-68,12)}</div><div style={{display:"flex",background:C.card}}>{columns.map((c,i)=><div key={c.id} style={{...box(widths[i],34),fontWeight:700}}>{fit(c.name,widths[i],13)}</div>)}</div>{rows.map((r,j)=><div key={r.id} style={{display:"flex",background:C.card}}>{columns.map((c,i)=>{let v=r.cells?.[c.id];if(c.type==="single")v=(c.options||[]).find(o=>o.id===v)?.label||"";if(c.type==="date"&&/^\d{4}-\d{2}-\d{2}$/.test(v||"")){const [y,m,d]=v.split("-");v=(c.dateFormat||"YYYY/MM/DD").replace("YYYY",y).replace("MM",m).replace("DD",d);}return <div key={c.id} style={{...box(widths[i],heights[j]),flexDirection:"column"}}>{Array.isArray(v)?v.map((f,k)=>{const image=mediaPreview(f,widths[i]-16,240);return <div key={k} style={{display:"flex",flexDirection:"column",marginBottom:4}}><div style={{display:"flex",height:18}}>{fit(`${f.type?.startsWith("video/")?"Video":"Image"}: ${f.name}`,widths[i],13)}</div>{image?<img src={image.src} width={image.width} height={image.height}/>:null}</div>}):fit(v,widths[i],13)}</div>;})}</div>)}</div>;
  return {element,width,height};
+}
+
+function mediaPreview(f, maxW, maxH) {
+ if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f?.preview || "") || f.preview.length > 1000000) return null;
+ const w=Number(f.previewWidth),h=Number(f.previewHeight);
+ if (!(w>0 && h>0 && w<=560 && h<=360)) return null;
+ const scale=Math.min(1,maxW/w,maxH/h);
+ return {src:f.preview,width:Math.max(1,Math.floor(w*scale)),height:Math.max(1,Math.floor(h*scale))};
 }
 
 function buildRecordImage({sheet,stamp}) {
@@ -143,13 +151,15 @@ function buildRecordImage({sheet,stamp}) {
   let v=row.cells?.[c.id];
   if(c.type==="single")v=(c.options||[]).find(o=>o.id===v)?.label||"";
   if(c.type==="date"&&/^\d{4}-\d{2}-\d{2}$/.test(v||"")){const [y,m,d]=v.split("-");v=(c.dateFormat||"YYYY/MM/DD").replace("YYYY",y).replace("MM",m).replace("DD",d);}
-  if(Array.isArray(v))v=v.map(f=>`${f.type?.startsWith("video/")?"Video":"Image"}: ${f.name}`).join("\n");
-  const labels=wrap(c.name,36),lines=wrap(v||"—",36);
-  return {id:c.id,labels,lines,height:24+labels.length*20+lines.length*24};
+  const media=Array.isArray(v)?v.map(f=>({label:`${f.type?.startsWith("video/")?"Video":"Image"}: ${f.name}`,image:mediaPreview(f,560,360)})):[];
+  if(Array.isArray(v))v="";
+  const labels=wrap(c.name,36),lines=media.length?[]:wrap(v||"—",36);
+  for(const m of media)m.lines=wrap(m.label,36);
+  return {id:c.id,labels,lines,media,height:24+labels.length*20+lines.length*24+media.reduce((n,m)=>n+m.lines.length*24+(m.image?m.image.height+12:0)+8,0)};
  });
  const title=wrap(sheet.name||"Table",28);
  const width=720,height=100+title.length*32+fields.reduce((n,f)=>n+f.height,0);
  if(height>8192)throw new Error("This record is too large for a single PNG.");
- const element=<div style={{display:"flex",flexDirection:"column",width,height,padding:34,background:C.page,color:C.text,fontFamily:"Inter, InterExt"}}>{title.map((line,j)=><div key={j} style={{display:"flex",fontSize:26,height:32,fontWeight:700}}>{line}</div>)}<div style={{display:"flex",fontSize:13,color:C.muted,marginBottom:16}}>{stamp||""}</div>{fields.map(f=><div key={f.id} style={{display:"flex",flexDirection:"column",height:f.height,padding:12,background:C.card,borderBottom:`1px solid ${C.border}`}}>{f.labels.map((line,j)=><div key={j} style={{display:"flex",fontSize:14,height:20,color:C.muted,fontWeight:700}}>{line}</div>)}{f.lines.map((line,j)=><div key={j} style={{display:"flex",fontSize:18,height:24}}>{line}</div>)}</div>)}</div>;
+ const element=<div style={{display:"flex",flexDirection:"column",width,height,padding:34,background:C.page,color:C.text,fontFamily:"Inter, InterExt"}}>{title.map((line,j)=><div key={j} style={{display:"flex",fontSize:26,height:32,fontWeight:700}}>{line}</div>)}<div style={{display:"flex",fontSize:13,color:C.muted,marginBottom:16}}>{stamp||""}</div>{fields.map(f=><div key={f.id} style={{display:"flex",flexDirection:"column",height:f.height,padding:12,background:C.card,borderBottom:`1px solid ${C.border}`}}>{f.labels.map((line,j)=><div key={j} style={{display:"flex",fontSize:14,height:20,color:C.muted,fontWeight:700}}>{line}</div>)}{f.lines.map((line,j)=><div key={j} style={{display:"flex",fontSize:18,height:24}}>{line}</div>)}{f.media.map((m,i)=><div key={i} style={{display:"flex",flexDirection:"column",marginBottom:8}}>{m.lines.map((line,j)=><div key={j} style={{display:"flex",fontSize:18,height:24}}>{line}</div>)}{m.image?<img src={m.image.src} width={m.image.width} height={m.image.height} style={{marginTop:6,marginBottom:6}}/>:null}</div>)}</div>)}</div>;
  return {element,width,height};
 }
