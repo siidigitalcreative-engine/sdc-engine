@@ -314,7 +314,7 @@ function PrintHubPageInner() {
         </div>
         {/* the price lists, which live on their own page */}
         <a href="/print/pricing" className="ps-btn" style={{ textDecoration: "none" }}>
-          <Tag size={15} /> Pricing
+          <Tag size={15} /> Tables
         </a>
         <button onClick={() => openLarkSend("/api/lark/print-overview-image", overviewPayload(),
             { label: `this overview (${filtered.length} record${filtered.length === 1 ? "" : "s"})`, kind: "print" })}
