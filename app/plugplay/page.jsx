@@ -44,6 +44,10 @@ const FALLBACK_STATUS = { id: "todo", name: "To Do", color: "#8E8A96", soft: "#E
    it meets the next number instead of stopping short of it. */
 const ROW_GAP = 18;
 
+/* A guide's decision colour, shared by the diamond marker, the card and the
+   connector that fans out below it, so the three read as one thing. */
+const BRANCH = "#E0A93C";
+
 const field = { background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text)" };
 const panel = { background: "var(--card)", border: "1px solid var(--border)" };
 
@@ -1849,26 +1853,21 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         <div key={item.id} data-idx={i} className="flex gap-3.5">
           {num ? (
             <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
-              {decision ? (() => {
-                const digits = String(num ?? "").length;
-                // Keep every marker centred on the same 30px rail point. Only
-                // the diamond's width grows for multi-digit numbers; SVG text
-                // anchoring avoids font-baseline drift (notably with 4, 7, etc.).
-                const diamondSize = Math.max(22, 14 + digits * 7);
-                const numberSize = Math.min(11, Math.max(7, 11 - Math.max(0, digits - 1) * 2));
-                const diamondInset = (30 - diamondSize) / 2;
-                return (
-                  <svg aria-hidden="true" width="30" height="30" viewBox="0 0 30 30"
-                    className="shrink-0" style={{ display: "block", overflow: "visible", flex: "none" }}>
-                    <rect x={diamondInset} y={diamondInset} width={diamondSize} height={diamondSize}
-                      rx="3.5" fill="var(--card)" stroke={accent} strokeWidth="2"
-                      transform="rotate(45 15 15)" />
-                    <text x="15" y="15" textAnchor="middle" dominantBaseline="central"
-                      fill={accent} fontSize={numberSize} fontWeight="700"
-                      fontFamily="inherit" fontVariant="tabular-nums">{num}</text>
+              {decision ? (
+                /* A diamond that fills the same 30px the circles use, so the
+                   markers stay on one line down the page whatever a card is.
+                   The number is ordinary text, not SVG text, so it sits the
+                   way every other number on the board does. */
+                <span className="shrink-0 flex items-center justify-center" style={{ width: 30, height: 30, position: "relative" }}>
+                  <svg aria-hidden="true" width="30" height="30" viewBox="0 0 30 30" style={{ position: "absolute", inset: 0, display: "block" }}>
+                    <path d="M15 2 28 15 15 28 2 15Z" fill="var(--card)" stroke={accent} strokeWidth="2" strokeLinejoin="round" />
                   </svg>
-                );
-              })() : (
+                  <span className="font-semibold tabular-nums"
+                    style={{ position: "relative", color: accent, lineHeight: 1, fontSize: String(num).length > 2 ? 9.5 : 11.5 }}>
+                    {num}
+                  </span>
+                </span>
+              ) : (
                 <span className="rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
                   style={{ height: 30, width: 30, background: "var(--card)", color: accent, border: `2px solid ${accent}` }}>{num}</span>
               )}
@@ -2209,59 +2208,32 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                         </div>
                       ) : line}
                       {branches && (
-                        <div
-                          aria-hidden="true"
-                          className="tp-branch-connector"
-                          style={{
-                            height: 32,
-                            marginLeft: 44,
-                            width: "calc(100% - 44px)",
-                            boxSizing: "border-box",
-                            position: "relative",
-                            display: "grid",
-                            gridTemplateColumns: `repeat(${nextRow.length}, minmax(0, 1fr))`,
-                            columnGap: 14,
-                          }}
-                        >
-                          {/* Each branch cell has the same width and gap as the
-                              child-card columns. The rail is drawn between the
-                              actual card centerlines, not guessed percentages. */}
-                          <span
-                            style={{
-                              position: "absolute",
-                              left: "50%",
-                              top: 0,
-                              width: 1.8,
-                              height: 12,
-                              background: "#E0A93C",
-                              transform: "translateX(-50%)",
-                            }}
-                          />
-                          {nextRow.map((_, k) => (
-                            <span key={k} style={{ position: "relative", minWidth: 0 }}>
-                              <span
-                                style={{
-                                  position: "absolute",
-                                  top: 12,
-                                  left: k === 0 ? "50%" : -7,
-                                  right: k === nextRow.length - 1 ? "50%" : -7,
-                                  height: 1.8,
-                                  background: "#E0A93C",
-                                }}
-                              />
-                              <span
-                                style={{
-                                  position: "absolute",
-                                  top: 12,
-                                  bottom: 0,
-                                  left: "50%",
-                                  width: 1.8,
-                                  background: "#E0A93C",
-                                  transform: "translateX(-50%)",
-                                }}
-                              />
-                            </span>
-                          ))}
+                        /* The trunk leaves the decision card's centre, the
+                           rail reaches each branch card's centre, and a drop
+                           falls to each one. Two cards or six, the shape
+                           follows the row below rather than guessing at it. */
+                        <div aria-hidden="true" className="tp-branch" style={{ height: 32 }}>
+                          <span className="tp-branch-trunk" style={{ left: "calc(50% + 22px)", background: BRANCH }} />
+                          <div className="tp-branch-cells">
+                            {nextRow.map(({ item: child }, k) => (
+                              <span key={child.id}>
+                                {/* The first card in a row carries the number,
+                                    so its card starts past the rail. The rest
+                                    begin at the edge of their cell. */}
+                                <span style={{ position: "absolute", inset: 0, left: stepNo[child.id] ? 44 : 0 }}>
+                                  <span style={{
+                                    position: "absolute", top: 11, height: 2, background: BRANCH,
+                                    left: k === 0 ? "50%" : -9,
+                                    right: k === nextRow.length - 1 ? "50%" : -9,
+                                  }} />
+                                  <span style={{
+                                    position: "absolute", top: 11, bottom: 0, left: "50%",
+                                    width: 2, background: BRANCH, transform: "translateX(-50%)",
+                                  }} />
+                                </span>
+                              </span>
+                            ))}
+                          </div>
                         </div>
                       )}
                       {/* The decision connector already occupies the full
