@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Check, ChevronDown, ChevronRight, Clock, Lock, Puzzle } from "lucide-react";
 import BranchConnector, { BRANCH_COLOR as BRANCH } from "../../../BranchConnector";
+import StepMarker from "../../../StepMarker";
 
 /* A playbook behind a public link: the board, read only.
 
@@ -98,32 +99,15 @@ function GuideCard({ step }) {
   );
 }
 
-/* The marker beside a card: a diamond for a decision, a circle otherwise, both
-   30px across so they line up down the page however the cards differ. */
+/* The marker beside a card. The shape and the number come from the shared
+   component, so a number sits in the same place here as on the board. */
 function Marker({ step, trails }) {
   const guide = !!step.guide;
-  const accent = step.decision ? BRANCH : guide ? STEP_ACCENT : step.statusColor;
-  const digits = String(step.no ?? "").length;
+  const color = step.decision ? BRANCH : guide ? STEP_ACCENT : step.statusColor;
+  const done = !guide && step.done;
   return (
     <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
-      {step.decision ? (
-        <span className="shrink-0 flex items-center justify-center" style={{ width: 30, height: 30, position: "relative" }}>
-          <svg aria-hidden="true" width="30" height="30" viewBox="0 0 30 30" style={{ position: "absolute", inset: 0, display: "block" }}>
-            <path d="M15 2 28 15 15 28 2 15Z" fill={C.card} stroke={accent} strokeWidth="2" strokeLinejoin="round" />
-          </svg>
-          <span className="font-semibold tabular-nums"
-            style={{ position: "relative", color: accent, lineHeight: 1, fontSize: digits > 2 ? 9.5 : 11.5 }}>{step.no}</span>
-        </span>
-      ) : (
-        <span className="rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
-          style={{
-            height: 30, width: 30, border: `2px solid ${accent}`,
-            background: !guide && step.done ? accent : C.card,
-            color: !guide && step.done ? "#fff" : accent,
-          }}>
-          {!guide && step.done ? <Check size={14} /> : step.no}
-        </span>
-      )}
+      <StepMarker num={step.no} color={color} diamond={!!step.decision} done={done} check={done} fill={C.card} />
       {trails && <span className="flex-1" style={{ width: 2, background: C.grid, minHeight: 14, marginBottom: -ROW_GAP }} />}
     </div>
   );
