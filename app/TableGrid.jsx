@@ -21,7 +21,7 @@ export default function TableGrid({data,editing=false,disabled=false,onChange,on
  const reorder=(kind,id)=>{if(!drag||drag.kind!==kind||drag.id===id)return;onChange(d=>{const a=[...d[kind]],from=a.findIndex(x=>x.id===drag.id),to=a.findIndex(x=>x.id===id);if(from<0||to<0)return d; a.splice(to,0,a.splice(from,1)[0]);return {...d,[kind]:a};});setDrag(null);};
  const modal=(content,close)=>createPortal(<div className={`${gridRef.current?.closest(".theme-dark, .theme-light")?.classList.contains("theme-light") ? "theme-light" : "theme-dark"} fixed inset-0 z-[100] flex items-center justify-center p-4`} style={{background:'rgba(0,0,0,.55)'}} onClick={close}><div role="dialog" aria-modal="true" className="rounded-2xl p-5 w-full max-w-sm max-h-[85vh] overflow-y-auto" style={{background:'var(--card)',border:'1px solid var(--border)',color:'var(--text)',boxShadow:'0 16px 48px rgba(0,0,0,.35)'}} onClick={e=>e.stopPropagation()}>{content}</div></div>,document.body);
 
- const autoFit=()=>{
+ const autoFit=(titlesOnly=false)=>{
    const canvas=document.createElement('canvas');
    const ctx=canvas.getContext('2d');
    if(!ctx)return;
@@ -31,7 +31,7 @@ export default function TableGrid({data,editing=false,disabled=false,onChange,on
    const headerFont=`600 11px ${style.fontFamily}`;
    onChange(d=>({...d,columns:d.columns.map(c=>{
      let width=measure(c.name,headerFont)+64;
-     for(const r of d.rows){
+     for(const r of (titlesOnly?[]:d.rows)){
        const v=r.cells?.[c.id];
        if(c.type==='attachment'){
          width=Math.max(width,96,...(Array.isArray(v)?v.map(f=>{
@@ -60,7 +60,7 @@ export default function TableGrid({data,editing=false,disabled=false,onChange,on
    target.addEventListener('pointermove',move);target.addEventListener('lostpointercapture',stop);
  };
  const removeColumn=id=>{if(!window.confirm('Delete this column and its contents?'))return;onChange(d=>({...d,columns:d.columns.filter(c=>c.id!==id),rows:d.rows.map(r=>{const cells={...r.cells};delete cells[id];return {...r,cells};})}));};
- return <>{editing&&<div className="flex items-center mb-2"><button type="button" disabled={disabled} className="tp-ib flex items-center gap-2 rounded-full border px-3 py-2 text-xs" onClick={autoFit} title="Fit all columns to their contents">Auto-fit columns</button></div>}<div ref={gridRef} className="rounded-2xl overflow-x-auto" style={{border:"1px solid var(--border)",background:"var(--card)",width:"fit-content",maxWidth:"100%"}}>
+ return <>{editing&&<div className="flex flex-wrap items-center gap-2 mb-2"><button type="button" disabled={disabled} className="tp-ib flex items-center gap-2 rounded-full border px-3 py-2 text-xs" onClick={()=>autoFit(false)} title="Fit all columns to their contents">Auto-fit to contents</button><button type="button" disabled={disabled} className="tp-ib flex items-center gap-2 rounded-full border px-3 py-2 text-xs" onClick={()=>autoFit(true)} title="Fit all columns to their titles only">Auto-fit to titles</button></div>}<div ref={gridRef} className="rounded-2xl overflow-x-auto" style={{border:"1px solid var(--border)",background:"var(--card)",width:"fit-content",maxWidth:"100%"}}>
  <table style={{borderCollapse:"collapse",tableLayout:"fixed",width:columns.reduce((n,c)=>n+c.width,0)+(editing?88:rowActions?76:0),minWidth:0}}>
  <colgroup>{editing&&<col style={{width:48}}/>}{columns.map(c=><col key={c.id} style={{width:c.width}}/>)}{editing&&<col style={{width:40}}/>}{rowActions&&<col style={{width:76}}/>}</colgroup>
  <thead><tr>{editing&&<th style={cell}>#</th>}{columns.map(c=><th key={c.id} onDragOver={e=>{if(drag?.kind==='columns')e.preventDefault();}} onDrop={()=>reorder('columns',c.id)} style={{...cell,color:"var(--muted)",textAlign:"left",fontSize:11,padding:editing?4:12}}>
