@@ -21,6 +21,34 @@ export default function TableGrid({data,editing=false,disabled=false,onChange,on
  const reorder=(kind,id)=>{if(!drag||drag.kind!==kind||drag.id===id)return;onChange(d=>{const a=[...d[kind]],from=a.findIndex(x=>x.id===drag.id),to=a.findIndex(x=>x.id===id);if(from<0||to<0)return d; a.splice(to,0,a.splice(from,1)[0]);return {...d,[kind]:a};});setDrag(null);};
  const modal=(content,close)=>createPortal(<div className={`${gridRef.current?.closest(".theme-dark, .theme-light")?.classList.contains("theme-light") ? "theme-light" : "theme-dark"} fixed inset-0 z-[100] flex items-center justify-center p-4`} style={{background:'rgba(0,0,0,.55)'}} onClick={close}><div role="dialog" aria-modal="true" className="rounded-2xl p-5 w-full max-w-sm max-h-[85vh] overflow-y-auto" style={{background:'var(--card)',border:'1px solid var(--border)',color:'var(--text)',boxShadow:'0 16px 48px rgba(0,0,0,.35)'}} onClick={e=>e.stopPropagation()}>{content}</div></div>,document.body);
 
+ const autoFit=()=>{
+   const canvas=document.createElement('canvas');
+   const ctx=canvas.getContext('2d');
+   if(!ctx)return;
+   const style=getComputedStyle(gridRef.current);
+   const measure=(value,font)=>{ctx.font=font;return Math.max(0,...String(value??'').split(/\r?\n/).map(line=>ctx.measureText(line).width));};
+   const bodyFont=`14px ${style.fontFamily}`;
+   const headerFont=`600 11px ${style.fontFamily}`;
+   onChange(d=>({...d,columns:d.columns.map(c=>{
+     let width=measure(c.name,headerFont)+64;
+     for(const r of d.rows){
+       const v=r.cells?.[c.id];
+       if(c.type==='attachment'){
+         width=Math.max(width,96,...(Array.isArray(v)?v.map(f=>{
+           const media=Array.from(gridRef.current.querySelectorAll('img,video')).find(el=>el.getAttribute('src')===f.url);
+           const w=media?.naturalWidth||media?.videoWidth||160;
+           const h=media?.naturalHeight||media?.videoHeight||90;
+           return Math.max(96,Math.min(640,w,w/h*Math.max(32,r.height-16))+24);
+         }):[]));
+       }else if(c.type==='date'){
+         width=Math.max(width,150,measure(dateLabel(v,c.dateFormat),bodyFont)+44);
+       }else if(c.type==='single'){
+         width=Math.max(width,measure((c.options||[]).find(o=>o.id===v)?.label||'Select option',bodyFont)+48);
+       }else width=Math.max(width,measure(typeof v==='string'?v:'',bodyFont)+32);
+     }
+     return {...c,width:Math.max(80,Math.min(4000,Math.ceil(width)))};
+   })}));
+ };
  const updateColumn=(id,patch)=>onChange(d=>({...d,columns:d.columns.map(c=>c.id===id?{...c,...patch}:c)}));
  const updateRow=(id,patch)=>onChange(d=>({...d,rows:d.rows.map(r=>r.id===id?{...r,...patch}:r)}));
  const setCell=(rid,cid,value)=>onChange(d=>({...d,rows:d.rows.map(r=>r.id===rid?{...r,cells:{...r.cells,[cid]:value}}:r)}));
@@ -32,7 +60,7 @@ export default function TableGrid({data,editing=false,disabled=false,onChange,on
    target.addEventListener('pointermove',move);target.addEventListener('lostpointercapture',stop);
  };
  const removeColumn=id=>{if(!window.confirm('Delete this column and its contents?'))return;onChange(d=>({...d,columns:d.columns.filter(c=>c.id!==id),rows:d.rows.map(r=>{const cells={...r.cells};delete cells[id];return {...r,cells};})}));};
- return <><div ref={gridRef} className="rounded-2xl overflow-x-auto" style={{border:"1px solid var(--border)",background:"var(--card)",width:"fit-content",maxWidth:"100%"}}>
+ return <>{editing&&<div className="flex items-center mb-2"><button type="button" disabled={disabled} className="tp-ib flex items-center gap-2 rounded-full border px-3 py-2 text-xs" onClick={autoFit} title="Fit all columns to their contents">Auto-fit columns</button></div>}<div ref={gridRef} className="rounded-2xl overflow-x-auto" style={{border:"1px solid var(--border)",background:"var(--card)",width:"fit-content",maxWidth:"100%"}}>
  <table style={{borderCollapse:"collapse",tableLayout:"fixed",width:columns.reduce((n,c)=>n+c.width,0)+(editing?88:rowActions?76:0),minWidth:0}}>
  <colgroup>{editing&&<col style={{width:48}}/>}{columns.map(c=><col key={c.id} style={{width:c.width}}/>)}{editing&&<col style={{width:40}}/>}{rowActions&&<col style={{width:76}}/>}</colgroup>
  <thead><tr>{editing&&<th style={cell}>#</th>}{columns.map(c=><th key={c.id} onDragOver={e=>{if(drag?.kind==='columns')e.preventDefault();}} onDrop={()=>reorder('columns',c.id)} style={{...cell,color:"var(--muted)",textAlign:"left",fontSize:11,padding:editing?4:12}}>
