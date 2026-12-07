@@ -12,42 +12,24 @@ const newId = (p) => `${p}-${Date.now().toString(36)}-${Math.random().toString(3
 const newToken = () =>
   `${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 
-function normalizeTier(tier) {
-  return {
-    id: clean(tier?.id, 60) || newId("tr"),
-    pieces: clean(tier?.pieces, 40),            // "1-10pcs", "101pcs-above"
-    price: clean(tier?.price, 40),              // kept as text: ranges and notes are common
-    note: clean(tier?.note, 80),
-  };
-}
-
-function normalizeRow(row) {
-  const tiers = (Array.isArray(row?.tiers) ? row.tiers : []).map(normalizeTier).slice(0, 20);
-  return {
-    id: clean(row?.id, 60) || newId("rw"),
-    brand: clean(row?.brand, 80),
-    product: clean(row?.product, 120),
-    tiers: tiers.length ? tiers : [normalizeTier({})],
-  };
-}
-
+const size = (v, fallback, min) => Math.max(min, Math.min(4000, Number(v) || fallback));
 function normalizeSheet(sheet) {
-  const rows = (Array.isArray(sheet?.rows) ? sheet.rows : []).map(normalizeRow).slice(0, 200);
-  return {
-    id: clean(sheet?.id, 60) || newId("pr"),
-    name: clean(sheet?.name, 120) || "Untitled price list",
-    note: clean(sheet?.note, 400),
-    rows,
-    /* Its own read-only link. Turning sharing off keeps the token, so putting
-       it back on restores the same link rather than breaking one already sent. */
-    share: {
-      enabled: Boolean(sheet?.share?.enabled),
-      token: clean(sheet?.share?.token, 60) || newToken(),
-    },
-    department: clean(sheet?.department, 60) || "sdc",
-    createdBy: clean(sheet?.createdBy, 60),
-    updatedAt: sheet?.updatedAt || new Date().toISOString(),
-  };
+  const legacy = !Array.isArray(sheet?.columns);
+  const columns = (legacy ? [
+    {id:"brand",name:"Brand",width:190},{id:"product",name:"Product",width:260},
+    {id:"pieces",name:"Pieces",width:180},{id:"price",name:"Price",width:150},
+    ...(sheet?.rows?.some(r=>r.tiers?.some(t=>t.note)) ? [{id:"note",name:"Note",width:180}] : [])
+  ] : sheet.columns).map(c=>({id:clean(c.id,60)||newId("col"),name:clean(c.name,120)||"Column",type:c.type==="attachment"?"attachment":"text",width:size(c.width,180,80)}));
+  const source = Array.isArray(sheet?.rows) ? sheet.rows : [];
+  const rows = (legacy ? source.flatMap(r=>(r.tiers?.length?r.tiers:[{}]).map((t,i)=>({id:t.id||`${r.id}-${i}`,cells:{brand:r.brand,product:r.product,pieces:t.pieces,price:t.price,note:t.note}}))) : source).map(r=>({
+    id:clean(r.id,60)||newId("rw"),height:size(r.height,42,32),cells:Object.fromEntries(columns.map(c=>{
+      const v=r.cells?.[c.id];
+      if(c.type!=="attachment") return [c.id,typeof v==="string"?v:""];
+      return [c.id,Array.isArray(v)?v.filter(f=>typeof f?.url==="string" && /^\/api\/attachments\/sdc\/tables\/[a-zA-Z0-9._-]+$/.test(f.url) && /^(image|video)\//.test(f.type||"")).map(f=>({url:f.url,type:f.type,name:clean(f.name,200)})):[]];
+    }))
+  }));
+  return {id:clean(sheet?.id,60)||newId("pr"),name:clean(sheet?.name,120)||"Untitled table",note:clean(sheet?.note,400),columns,rows,
+    share:{enabled:Boolean(sheet?.share?.enabled),token:clean(sheet?.share?.token,60)||newToken()},department:clean(sheet?.department,60)||"sdc",createdBy:clean(sheet?.createdBy,60),updatedAt:sheet?.updatedAt||new Date().toISOString()};
 }
 
 function normalizeState(raw) {
@@ -147,5 +129,5 @@ export async function getSharedSheet(token) {
   const found = state.sheets.find((s) => s.share?.enabled && s.share.token === wanted);
   if (!found) return null;
 
-  return { name: found.name, note: found.note, rows: found.rows, updatedAt: found.updatedAt };
+  return { name: found.name, note: found.note, columns: found.columns, rows: found.rows, updatedAt: found.updatedAt };
 }
