@@ -15,7 +15,7 @@ const LANE_GAP = 14;
 const BAND_PAD = 14;
 const RAIL = 44;                // 30px marker plus the live board's 14px card gutter
 const DOT = 30;
-const ROW_GAP = 14;   // matches the live board's fan-column gap
+const ROW_GAP = 18;   // the live board's gap between cards in a row
 const STRIP_H = 44;   // a section drawn closed rather than card by card
 
 /* What one card gets when several share a row. Each still carries its own
@@ -523,20 +523,22 @@ export function buildPlaybookImage(payload = {}) {
   const guideRail = (step) => {
     const accent = step.decision ? GUIDE.decision : GUIDE.step;
     const digits = String(step.no ?? "").length;
-    // Match the live page exactly: fixed 30px centre, expanding diamond for
-    // multi-digit labels, and SVG's central text anchor for stable numerals.
-    const diamondSize = Math.max(22, 14 + digits * 7);
-    const numberSize = Math.min(11, Math.max(7, 11 - Math.max(0, digits - 1) * 2));
+    /* Match the live page: the diamond fits the same 30px the circles use, so
+       the markers stay on one line down the page. A square of this side turned
+       45 degrees measures 29.6 across the points once its stroke is counted.
+       The number keeps a readable size instead of shrinking with each digit. */
+    const diamondSize = 19.5;
+    const numberSize = digits > 2 ? 9.5 : 11;
     return (
       <div style={{
         display: "flex", alignItems: "center", justifyContent: "flex-start",
         width: RAIL, height: DOT, flexShrink: 0, position: "relative", zIndex: 3,
       }}>
         {step.decision ? (
-          /* Use Satori-supported flex boxes instead of inline SVG. The live
-             page can render SVG directly, but Next ImageResponse/Satori has
-             stricter SVG text-baseline handling and can fail the whole export.
-             Both layers share this fixed 30px centre; only the diamond grows. */
+          /* Flex boxes rather than inline SVG: the live page draws the diamond
+             as a path, but Satori is stricter about SVG and would rather fail
+             the whole export than a corner of it. Both layers sit on the same
+             fixed 30px centre. */
           <div style={{
             position: "relative", width: DOT, height: DOT, flex: "none",
             display: "flex", alignItems: "center", justifyContent: "center",
