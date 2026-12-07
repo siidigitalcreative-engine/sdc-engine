@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Download } from "lucide-react";
 import TableGrid from "../../../TableGrid";
 import { useParams } from "next/navigation";
 
@@ -16,6 +17,13 @@ export default function PublicPricingPage() {
 
   const [sheet, setSheet] = useState(null);
   const [error, setError] = useState("");
+  const [lightbox, setLightbox] = useState(null);
+  useEffect(() => {
+    if (!lightbox) return;
+    const close = e => { if (e.key === "Escape") setLightbox(null); };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [lightbox]);
 
   const load = useCallback(async () => {
     try {
@@ -71,7 +79,7 @@ export default function PublicPricingPage() {
     ? new Date(sheet.updatedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
     : "";
 
-  if (sheet.rowOnly) return <PublicRecord sheet={sheet} updated={updated}/>;
+  if (sheet.rowOnly) return <><PublicRecord sheet={sheet} updated={updated} onPreview={setLightbox}/><MediaPopup item={lightbox} onClose={()=>setLightbox(null)}/></>;
 
   return (
     <main style={{ ...shell, alignItems: "flex-start", paddingTop: 30 }}>
@@ -86,12 +94,13 @@ export default function PublicPricingPage() {
           ) : null}
         </header>
 
-        <TableGrid data={sheet} />
+        <TableGrid data={sheet} onPreview={setLightbox} />
 
         <p style={{ fontSize: 11, color: "var(--faint)", textAlign: "center", margin: "16px 0 28px" }}>
           Shared from SDC Engine. 
         </p>
       </div>
+      <MediaPopup item={lightbox} onClose={()=>setLightbox(null)}/>
     </main>
   );
 }
@@ -106,7 +115,7 @@ const shell = {
   color: "var(--text)",
 };
 
-function PublicRecord({sheet,updated}) {
+function PublicRecord({sheet,updated,onPreview}) {
  const row=sheet.rows[0];
  const fields=sheet.columns.map(c=>{
   let value=row?.cells?.[c.id];
@@ -117,6 +126,12 @@ function PublicRecord({sheet,updated}) {
   return {c,value,option,media};
  }).filter(f=>f.media.length||(!Array.isArray(f.value)&&String(f.value??'').trim()));
  const first=fields[0];
- const renderValue=f=>f.media.length?f.media.map((m,i)=>m.type.startsWith('video/')?<video key={i} src={m.url} controls preload="metadata" style={{maxWidth:'100%',maxHeight:360,display:'block',marginTop:6}}/>:<img key={i} src={m.url} alt="Attachment" style={{maxWidth:'100%',maxHeight:360,display:'block',objectFit:'contain',marginTop:6}}/>):f.option?<span className="rounded-full px-2 py-1" style={{background:f.option.color,color:'#fff',display:'inline-block',fontSize:16}}>{f.value}</span>:<span style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{f.value}</span>;
+ const renderValue=f=>f.media.length?f.media.map((m,i)=><button key={i} type="button" aria-label="Preview attachment" onClick={()=>onPreview(m)} style={{display:'block',maxWidth:'100%',padding:0,border:0,background:'transparent',cursor:'zoom-in',marginTop:6}}>{m.type?.startsWith('video/')?<video src={m.url} muted playsInline preload="metadata" style={{maxWidth:'100%',maxHeight:360,display:'block',pointerEvents:'none'}}/>:<img src={m.url} alt="Attachment" style={{maxWidth:'100%',maxHeight:360,display:'block',objectFit:'contain'}}/>}</button>):f.option?<span className="rounded-full px-2 py-1" style={{background:f.option.color,color:'#fff',display:'inline-block',fontSize:16}}>{f.value}</span>:<span style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{f.value}</span>;
  return <main style={{...shell,alignItems:'flex-start',padding:'24px 12px'}}><article style={{width:'100%',maxWidth:720,padding:'clamp(16px, 5vw, 34px)',background:'var(--page)',color:'var(--text)'}}><header style={{marginBottom:16}}>{first&&<div style={{fontSize:14,fontWeight:700,color:'var(--muted)'}}>{first.c.name}</div>}<h1 style={{fontSize:26,fontWeight:700,margin:0,overflowWrap:'anywhere'}}>{first&&!first.media.length?renderValue(first):first?'Attachment':sheet.name}</h1><div style={{fontSize:13,color:'var(--muted)'}}>{updated}</div></header>{(first&&!first.media.length?fields.slice(1):fields).map(f=><section key={f.c.id} style={{background:'var(--card)',borderBottom:'1px solid var(--border)',padding:12,fontSize:18}}><div style={{fontSize:14,fontWeight:700,color:'var(--muted)',marginBottom:4}}>{f.c.name}</div>{renderValue(f)}</section>)}</article></main>;
+}
+
+function MediaPopup({item,onClose}) {
+ if(!item) return null;
+ const pill={display:"inline-flex",alignItems:"center",gap:6,textDecoration:"none",background:"var(--card)",border:"1px solid var(--border)",color:"var(--text-2)",borderRadius:999,padding:"6px 12px",fontSize:12,cursor:"pointer",fontFamily:"inherit"};
+ return <div role="dialog" aria-modal="true" aria-label="Attachment preview" onClick={onClose} style={{position:"fixed",inset:0,zIndex:100,background:"rgba(10,8,12,.86)",display:"flex",alignItems:"center",justifyContent:"center",padding:20,cursor:"zoom-out"}}><div onClick={e=>e.stopPropagation()} style={{textAlign:"center",maxWidth:"100%"}}>{item.type?.startsWith("video/")?<video src={item.url} controls autoPlay playsInline style={{maxWidth:"100%",maxHeight:"80dvh",borderRadius:12}}/>:<img src={item.url} alt="Attachment" style={{maxWidth:"100%",maxHeight:"80dvh",borderRadius:12,objectFit:"contain"}}/>}<div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:10,marginTop:12}}><a href={item.url} download={item.name||"attachment"} style={pill}><Download size={13}/> Download</a><button type="button" onClick={onClose} style={pill}>Close</button></div></div></div>;
 }
