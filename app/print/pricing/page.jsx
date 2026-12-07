@@ -170,6 +170,47 @@ function PricingInner() {
       : "",
   });
 
+  // Generate small, same-origin previews in the browser; never send video bytes.
+  const prepareExport = async (row) => {
+    const payload = exportPayload(row);
+    const preview = async (file) => {
+      if (!/^\/api\/attachments\/sdc\/tables\/[a-zA-Z0-9._-]+$/.test(file.url)) return file;
+      const video = file.type?.startsWith("video/");
+      const media = document.createElement(video ? "video" : "img");
+      try {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("Preview timed out")), 12000);
+          const finish = (error) => { clearTimeout(timer); error ? reject(error) : resolve(); };
+          media.onerror = () => finish(new Error("Preview unavailable"));
+          if (video) { media.muted = true; media.preload = "auto"; media.onloadeddata = () => finish(); }
+          else media.onload = () => finish();
+          media.src = file.url;
+        });
+        const w = video ? media.videoWidth : media.naturalWidth;
+        const h = video ? media.videoHeight : media.naturalHeight;
+        if (!w || !h) return file;
+        const scale = Math.min(1, 560 / w, 360 / h);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(w * scale)); canvas.height = Math.max(1, Math.round(h * scale));
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(media, 0, 0, canvas.width, canvas.height);
+        return {...file, preview: canvas.toDataURL("image/jpeg", 0.72), previewWidth: canvas.width, previewHeight: canvas.height};
+      } catch { return file; }
+      finally { media.removeAttribute("src"); if (video) media.load(); }
+    };
+    // Process sequentially to keep memory usage bounded.
+    const rows = [];
+    for (const r of payload.sheet.rows) {
+      const cells = {...r.cells};
+      for (const c of payload.sheet.columns) if (c.type === "attachment" && Array.isArray(cells[c.id])) {
+        const files = []; for (const f of cells[c.id]) files.push(await preview(f)); cells[c.id] = files;
+      }
+      rows.push({...r,cells});
+    }
+    return {...payload,sheet:{...payload.sheet,rows}};
+  };
+
   const exportPng = async (row = null) => {
     if (!sheet?.rows?.length) { setError("Nothing priced yet to export."); return; }
     setBusy(true);
@@ -177,7 +218,7 @@ function PricingInner() {
     try {
       const res = await fetch("/api/pricing-image", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(exportPayload(row)),
+        body: JSON.stringify(await prepareExport(row)),
       });
       if (!res.ok) throw new Error("Unable to render that table.");
       const link = document.createElement("a");
@@ -195,13 +236,17 @@ function PricingInner() {
     }
   };
 
-  const sendToLark = (row = null) => {
+  const sendToLark = async (row = null) => {
     if (!sheet?.rows?.length) { setError("Nothing priced yet to send."); return; }
-    openLarkSend("/api/lark/pricing-image", exportPayload(row), {
+    setBusy(true); setError("");
+    try {
+    const payload = await prepareExport(row);
+    openLarkSend("/api/lark/pricing-image", payload, {
       label: sheet.share?.enabled
         ? `${sheet.name || "this table"}, with its public link`
         : (sheet.name || "this table"),
     });
+    } catch(e) { setError(e.message); } finally { setBusy(false); }
   };
 
   const copyLink = async () => {
