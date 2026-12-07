@@ -25,6 +25,7 @@ function fit(text, width, size) {
 
 export function buildPricingImage(payload = {}) {
   const sheet = payload.sheet || {};
+  if (Array.isArray(sheet.columns)) return buildGridImage(payload);
   const rows = (Array.isArray(sheet.rows) ? sheet.rows : [])
     .map((row) => ({ ...row, tiers: Array.isArray(row.tiers) && row.tiers.length ? row.tiers : [{ pieces: "", price: "" }] }));
 
@@ -121,4 +122,15 @@ export function buildPricingImage(payload = {}) {
   );
 
   return { element, width, height };
+}
+
+function buildGridImage({sheet,stamp}) {
+ const columns=sheet.columns,rows=sheet.rows||[];
+ const widths=columns.map(c=>Math.max(80,Math.min(4000,Number(c.width)||180)));
+ const heights=rows.map(r=>Math.max(32,Math.min(4000,Number(r.height)||42)));
+ const width=Math.max(360,widths.reduce((a,b)=>a+b,0)+68),height=150+heights.reduce((a,b)=>a+b,0);
+ if(width>8192||height>8192||width*height>16000000) throw new Error("Table is too large for a single PNG. Reduce dimensions before exporting.");
+ const box=(w,h)=>({display:"flex",width:w,height:h,padding:8,borderRight:`1px solid ${C.border}`,borderBottom:`1px solid ${C.border}`,overflow:"hidden",fontSize:13});
+ const element=<div style={{display:"flex",flexDirection:"column",width,height,background:C.page,color:C.text,padding:34,fontFamily:"Inter, InterExt"}}><div style={{display:"flex",fontSize:24,fontWeight:700}}>{fit(sheet.name,width-68,24)}</div><div style={{display:"flex",fontSize:12,color:C.muted,marginBottom:12}}>{fit([sheet.note,stamp].filter(Boolean).join(" · "),width-68,12)}</div><div style={{display:"flex",background:C.card}}>{columns.map((c,i)=><div key={c.id} style={{...box(widths[i],34),fontWeight:700}}>{fit(c.name,widths[i],13)}</div>)}</div>{rows.map((r,j)=><div key={r.id} style={{display:"flex",background:C.card}}>{columns.map((c,i)=>{const v=r.cells?.[c.id];return <div key={c.id} style={box(widths[i],heights[j])}>{fit(Array.isArray(v)?v.map(f=>`${f.type?.startsWith("video/")?"Video":"Image"}: ${f.name}`).join(", "):v,widths[i],13)}</div>;})}</div>)}</div>;
+ return {element,width,height};
 }
