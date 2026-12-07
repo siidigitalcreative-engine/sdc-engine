@@ -19,11 +19,13 @@ function normalizeSheet(sheet) {
     {id:"brand",name:"Brand",width:190},{id:"product",name:"Product",width:260},
     {id:"pieces",name:"Pieces",width:180},{id:"price",name:"Price",width:150},
     ...(sheet?.rows?.some(r=>r.tiers?.some(t=>t.note)) ? [{id:"note",name:"Note",width:180}] : [])
-  ] : sheet.columns).map(c=>({id:clean(c.id,60)||newId("col"),name:clean(c.name,120)||"Column",type:c.type==="attachment"?"attachment":"text",width:size(c.width,180,80)}));
+  ] : sheet.columns).map(c=>({id:clean(c.id,60)||newId("col"),name:clean(c.name,120)||"Column",type:["attachment","date","single"].includes(c.type)?c.type:"text",width:size(c.width,180,80),dateFormat:["YYYY/MM/DD","YYYY-MM-DD","MM/DD/YYYY","DD/MM/YYYY"].includes(c.dateFormat)?c.dateFormat:"YYYY/MM/DD",defaultValue:typeof c.defaultValue==="string"?c.defaultValue:"",options:Array.isArray(c.options)?c.options.map(o=>({id:clean(o.id,60)||newId("opt"),label:clean(o.label,120)||"Option",color:/^#[0-9a-f]{6}$/i.test(o.color)?o.color:"#64748b"})):[]}));
   const source = Array.isArray(sheet?.rows) ? sheet.rows : [];
   const rows = (legacy ? source.flatMap(r=>(r.tiers?.length?r.tiers:[{}]).map((t,i)=>({id:t.id||`${r.id}-${i}`,cells:{brand:r.brand,product:r.product,pieces:t.pieces,price:t.price,note:t.note}}))) : source).map(r=>({
     id:clean(r.id,60)||newId("rw"),height:size(r.height,42,32),cells:Object.fromEntries(columns.map(c=>{
       const v=r.cells?.[c.id];
+      if(c.type==="date") return [c.id,typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)?v:""];
+      if(c.type==="single") return [c.id,c.options.some(o=>o.id===v)?v:""];
       if(c.type!=="attachment") return [c.id,typeof v==="string"?v:""];
       return [c.id,Array.isArray(v)?v.filter(f=>typeof f?.url==="string" && /^\/api\/attachments\/sdc\/tables\/[a-zA-Z0-9._-]+$/.test(f.url) && /^(image|video)\//.test(f.type||"")).map(f=>({url:f.url,type:f.type,name:clean(f.name,200)})):[]];
     }))
