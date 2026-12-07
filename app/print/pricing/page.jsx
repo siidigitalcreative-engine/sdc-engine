@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { upload as uploadToBlob } from "@vercel/blob/client";
+import TableGrid from "../../TableGrid";
 import Link from "next/link";
 import {
   Plus, Trash2, Globe2, Copy, ExternalLink, ArrowLeft, Tag, Send, Image as ImageIcon, Pencil, Check,
@@ -41,7 +43,8 @@ function PricingInner() {
     setDraft({
       name: current.name,
       note: current.note || "",
-      rows: current.rows.map((r) => ({ ...r, tiers: r.tiers.map((t) => ({ ...t })) })),
+      columns: current.columns,
+      rows: current.rows,
     });
     setEditing(true);
   };
@@ -64,7 +67,7 @@ function PricingInner() {
     try {
       const res = await fetch(url(), { cache: "no-store" });
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error || "Unable to load the price lists.");
+      if (!res.ok) throw new Error(body.error || "Unable to load the tables.");
       setSheets(body.sheets || []);
       setCurrentId((id) => (body.sheets?.some((s) => s.id === id) ? id : body.sheets?.[0]?.id || ""));
       setError("");
@@ -115,54 +118,27 @@ function PricingInner() {
 
   const sheet = sheets.find((s) => s.id === currentId) || null;
 
-  /* Every edit builds on the newest rows, held in a ref.
-
-     Reading them from the render instead meant a second edit made before the
-     first had answered was built on the rows as they were, so saving it put
-     the earlier value back. Each edit is also shown at once and the rows are
-     sent as they will be, which keeps the two in step. */
-  const rowsRef = useRef([]);
-  useEffect(() => { rowsRef.current = sheet?.rows || []; }, [sheet]);
-
-  const setRows = (rows) => setDraft((d) => ({ ...d, rows }));
-
-  /* Ids are made here rather than waiting for the server, so a new row has a
-     stable identity the moment it appears. */
-  const rowId = () => `rw-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  const tierId = () => `tr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-
-  const addRow = () => setRows([...(draft?.rows || []), {
-    id: rowId(), brand: "", product: "",
-    tiers: [
-      { id: tierId(), pieces: "1-10pcs", price: "" },
-      { id: tierId(), pieces: "11-100pcs", price: "" },
-      { id: tierId(), pieces: "101pcs-above", price: "" },
-    ],
-  }]);
-
-  const patchRow = (id, fields) =>
-    setRows(draft.rows.map((r) => (r.id === id ? { ...r, ...fields } : r)));
-
-  const patchTier = (rid, tid, fields) => setRows(draft.rows.map((r) => (r.id !== rid ? r : {
-    ...r, tiers: r.tiers.map((t) => (t.id === tid ? { ...t, ...fields } : t)),
-  })));
-
-  const addTier = (rid) => setRows(draft.rows.map((r) => (r.id !== rid ? r : {
-    ...r, tiers: [...r.tiers, { id: tierId(), pieces: "", price: "" }],
-  })));
-
-  const removeTier = (rid, tid) => setRows(draft.rows.map((r) => (r.id !== rid ? r : {
-    ...r, tiers: r.tiers.length > 1 ? r.tiers.filter((t) => t.id !== tid) : r.tiers,
-  })));
-
-  const removeRow = (id) => setRows(draft.rows.filter((r) => r.id !== id));
+  const [uploading,setUploading] = useState(false);
+  const uid = () => crypto.randomUUID();
+  const addRow = () => setDraft(d=>({...d,rows:[...d.rows,{id:uid(),height:42,cells:{}}]}));
+  const addColumn = () => setDraft(d=>({...d,columns:[...d.columns,{id:uid(),name:"Column",type:"text",width:180}]}));
+  const uploadCell = async (rid,cid,files) => {
+    setUploading(true); setError("");
+    try {
+      for(const file of files) {
+        if(!/^(image|video)\//.test(file.type)) throw new Error("Choose an image or video.");
+        const blob=await uploadToBlob(`sdc/tables/${uid()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,"_")}`,file,{access:"private",handleUploadUrl:"/api/upload-token",contentType:file.type,multipart:true});
+        setDraft(d=>({...d,rows:d.rows.map(r=>r.id===rid?{...r,cells:{...r.cells,[cid]:[...(Array.isArray(r.cells[cid])?r.cells[cid]:[]),{url:`/api/attachments/${blob.pathname}`,type:file.type,name:file.name}]}}:r)}));
+      }
+    } catch(e){setError(e.message);} finally{setUploading(false);}
+  };
 
   // One write, with everything in it.
   const saveEdits = async () => {
     if (!sheet || !draft) return;
     const body = await send("PATCH", {
       id: sheet.id,
-      patch: { name: draft.name.trim() || sheet.name, note: draft.note, rows: draft.rows },
+      patch: { name: draft.name.trim() || sheet.name, note: draft.note, columns: draft.columns, rows: draft.rows },
     });
     if (body) { setEditing(false); setDraft(null); setNote("Saved."); setTimeout(() => setNote(""), 1600); }
   };
@@ -175,7 +151,7 @@ function PricingInner() {
   };
 
   const newSheet = async () => {
-    const body = await send("POST", { sheet: { name: "Untitled price list", rows: [] } });
+    const body = await send("POST", { sheet: { name: "Untitled table", columns: [{id:uid(),name:"Column 1",type:"text",width:180}], rows: [] } });
     if (body?.sheets?.[0]) setCurrentId(body.sheets[0].id);
   };
 
@@ -184,10 +160,8 @@ function PricingInner() {
     sheet: {
       name: sheet?.name || "Price list",
       note: sheet?.note || "",
-      rows: (sheet?.rows || []).map((r) => ({
-        id: r.id, brand: r.brand, product: r.product,
-        tiers: (r.tiers || []).map((t) => ({ id: t.id, pieces: t.pieces, price: t.price })),
-      })),
+      columns: sheet?.columns || [],
+      rows: sheet?.rows || [],
     },
     stamp: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
     // only when sharing is on, so the link always leads somewhere
@@ -205,7 +179,7 @@ function PricingInner() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(exportPayload()),
       });
-      if (!res.ok) throw new Error("Unable to render that price list.");
+      if (!res.ok) throw new Error("Unable to render that table.");
       const link = document.createElement("a");
       const url = URL.createObjectURL(await res.blob());
       link.href = url;
@@ -225,8 +199,8 @@ function PricingInner() {
     if (!sheet?.rows?.length) { setError("Nothing priced yet to send."); return; }
     openLarkSend("/api/lark/pricing-image", exportPayload(), {
       label: sheet.share?.enabled
-        ? `${sheet.name || "this price list"}, with its public link`
-        : (sheet.name || "this price list"),
+        ? `${sheet.name || "this table"}, with its public link`
+        : (sheet.name || "this table"),
     });
   };
 
@@ -251,21 +225,21 @@ function PricingInner() {
           <Link href="/print" className="text-xs inline-flex items-center gap-1" style={{ color: "var(--muted)" }}>
             <ArrowLeft size={12} /> Print Hub
           </Link>
-          <h1 className="text-2xl font-semibold tracking-tight" style={{ color: "var(--text)" }}>Pricing</h1>
+          <h1 className="text-2xl font-semibold tracking-tight" style={{ color: "var(--text)" }}>Tables</h1>
           <p className="text-sm" style={{ color: "var(--muted)" }}>
-            Price per brand and product, by quantity, with a read-only link to share.
+            Create flexible tables with text, images and videos, and share read-only links.
           </p>
         </div>
-        <DepartmentView value={deptView} onChange={setDeptView} />
+        <DepartmentView value={deptView} onChange={(v)=>{if(!editing && !busy) setDeptView(v);}} />
       </header>
 
       <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-7 pb-8">
         <div className="flex gap-4 items-start flex-col lg:flex-row">
-          {/* the price lists in this department */}
+          {/* the tables in this department */}
           <aside className="w-full lg:w-60 shrink-0">
             <div className="flex items-center gap-2 mb-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>Price lists</span>
-              <button onClick={newSheet} disabled={busy}
+              <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>Tables</span>
+              <button onClick={newSheet} disabled={busy || uploading || editing}
                 className="ml-auto rounded-full px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
                 style={{ background: ACCENT, color: "var(--on-accent)" }}>
                 <Plus size={13} /> New
@@ -276,13 +250,13 @@ function PricingInner() {
               {sheets.map((s) => {
                 const on = s.id === currentId;
                 return (
-                  <button key={s.id} onClick={() => setCurrentId(s.id)}
+                  <button key={s.id} disabled={editing || busy} onClick={() => setCurrentId(s.id)}
                     className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-left"
                     style={{ background: on ? "var(--col)" : "transparent", border: `1px solid ${on ? "var(--border)" : "transparent"}` }}>
                     <span className="min-w-0 flex-1">
                       <span className="block text-[12.5px] font-semibold truncate" style={{ color: "var(--text)" }}>{s.name}</span>
                       <span className="block text-[10.5px]" style={{ color: "var(--muted)" }}>
-                        {s.rows.length} product{s.rows.length === 1 ? "" : "s"}
+                        {s.rows.length} row{s.rows.length === 1 ? "" : "s"}
                       </span>
                     </span>
                     {s.share?.enabled && <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ background: "#3FA37A" }} />}
@@ -291,7 +265,7 @@ function PricingInner() {
               })}
               {!sheets.length && (
                 <p className="text-xs px-1 py-2" style={{ color: "var(--muted)" }}>
-                  No price lists yet. Create one.
+                  No tables yet. Create one.
                 </p>
               )}
             </div>
@@ -301,7 +275,7 @@ function PricingInner() {
           <section className="flex-1 min-w-0 w-full">
             {!sheet ? (
               <div className="rounded-2xl p-10 text-center" style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
-                <p className="text-sm" style={{ color: "var(--muted)" }}>Pick a price list, or create one.</p>
+                <p className="text-sm" style={{ color: "var(--muted)" }}>Pick a table, or create one.</p>
               </div>
             ) : (
               <>
@@ -332,14 +306,14 @@ function PricingInner() {
                       <button onClick={addRow}
                         className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5"
                         style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
-                        <Plus size={14} /> Add product
+                        <Plus size={14} /> Add row
                       </button>
-                      <button onClick={cancelEdits} disabled={busy}
+                      <button onClick={cancelEdits} disabled={busy || uploading}
                         className="tp-ib rounded-full px-3 py-2 text-sm font-medium"
                         style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
                         Cancel
                       </button>
-                      <button onClick={saveEdits} disabled={busy}
+                      <button onClick={saveEdits} disabled={busy || uploading}
                         className="rounded-full px-4 py-2 text-sm font-semibold inline-flex items-center gap-1.5 shadow-md"
                         style={{ background: ACCENT, color: "var(--on-accent)" }}>
                         <Check size={14} /> {busy ? "Saving…" : "Save changes"}
@@ -352,18 +326,18 @@ function PricingInner() {
                       <Pencil size={14} /> Edit
                     </button>
                   )}
-                  <button onClick={exportPng} disabled={busy}
+                  <button onClick={exportPng} disabled={busy || uploading || editing}
                     className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5"
                     style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
                     <ImageIcon size={14} /> Export PNG
                   </button>
-                  <button onClick={sendToLark} disabled={busy}
+                  <button onClick={sendToLark} disabled={busy || uploading || editing}
                     className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5"
                     style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
                     <Send size={14} /> Send to Lark
                   </button>
                   <button onClick={() => send("PATCH", { id: sheet.id, patch: { share: { ...sheet.share, enabled: !sheet.share?.enabled } } })}
-                    disabled={busy}
+                    disabled={busy || uploading || editing}
                     className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5"
                     style={sheet.share?.enabled
                       ? { background: "#DEF1E7", color: "#2E8B63", border: "1px solid transparent" }
@@ -378,118 +352,20 @@ function PricingInner() {
                         className="tp-ib rounded-full p-2" style={{ color: "var(--muted)" }}><ExternalLink size={14} /></a>
                     </>
                   )}
-                  <button onClick={() => send("DELETE", { id: sheet.id })} disabled={busy} title="Delete this price list"
+                  <button onClick={() => send("DELETE", { id: sheet.id })} disabled={busy || uploading || editing} title="Delete this table"
                     className="tp-ib rounded-full p-2" style={{ color: "#E5536E" }}><Trash2 size={14} /></button>
                 </div>
 
                 {error && <p className="text-xs mb-2" style={{ color: "#E5536E" }}>{error}</p>}
                 {note && <p className="text-xs mb-2" style={{ color: "#3FA37A" }}>{note}</p>}
 
-                <div className="rounded-2xl overflow-x-auto" style={{ border: "1px solid var(--border)", background: "var(--card)" }}>
-                  <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 680 }}>
-                    <thead>
-                      <tr>
-                        <th style={{ ...head, minWidth: 150 }}>Brand</th>
-                        <th style={{ ...head, minWidth: 180 }}>Product</th>
-                        <th style={{ ...head, minWidth: 150 }}>Pieces</th>
-                        <th style={{ ...head, minWidth: 120 }}>Price</th>
-                        <th style={{ ...head, width: 44 }} />
-                      </tr>
-                    </thead>
+                <TableGrid data={editing ? draft : sheet} editing={editing} disabled={busy || uploading} onChange={setDraft} onUpload={uploadCell} />
+                {editing && <div className="flex gap-3 mt-3 text-xs" style={{color:"var(--text-2)"}}>
+                  <button onClick={addRow} disabled={uploading}><Plus size={13} className="inline"/> Add row</button>
+                  <button onClick={addColumn} disabled={uploading}><Plus size={13} className="inline"/> Add column</button>
+                  <span>{uploading?"Uploading…":"Changes are saved when you press Save changes."}</span>
+                </div>}
 
-                    <tbody>
-                      {(editing ? draft.rows : sheet.rows).map((row) => row.tiers.map((tier, index) => (
-                        <tr key={tier.id}>
-                          {/* brand and product span the product's tiers, as on paper */}
-                          {index === 0 && (
-                            <>
-                              <td rowSpan={row.tiers.length} style={{ ...cell, verticalAlign: "top", padding: editing ? 0 : "9px 12px" }}>
-                                {editing ? (
-                                  <input value={row.brand} placeholder="Brand"
-                                    onChange={(e) => patchRow(row.id, { brand: e.target.value })}
-                                    style={{ ...field, fontWeight: 600 }} />
-                                ) : (
-                                  <span style={{ fontSize: 13, fontWeight: 600 }}>{row.brand}</span>
-                                )}
-                              </td>
-                              <td rowSpan={row.tiers.length} style={{ ...cell, verticalAlign: "top", padding: editing ? 0 : "9px 12px" }}>
-                                {editing ? (
-                                  <input value={row.product} placeholder="Product"
-                                    onChange={(e) => patchRow(row.id, { product: e.target.value })}
-                                    style={field} />
-                                ) : (
-                                  <span style={{ fontSize: 13 }}>{row.product}</span>
-                                )}
-                              </td>
-                            </>
-                          )}
-
-                          <td style={{ ...cell, padding: editing ? 0 : "9px 12px" }}>
-                            {editing ? (
-                              <input value={tier.pieces} placeholder="1-10pcs"
-                                onChange={(e) => patchTier(row.id, tier.id, { pieces: e.target.value })}
-                                style={field} />
-                            ) : (
-                              <span style={{ fontSize: 13, color: "var(--text-2)" }}>{tier.pieces}</span>
-                            )}
-                          </td>
-                          <td style={{ ...cell, padding: editing ? 0 : "9px 12px" }}>
-                            {editing ? (
-                              <input value={tier.price} placeholder="₱0"
-                                onChange={(e) => patchTier(row.id, tier.id, { price: e.target.value })}
-                                style={field} />
-                            ) : (
-                              <span style={{ fontSize: 13, fontWeight: 600 }}>{tier.price}</span>
-                            )}
-                          </td>
-
-                          <td style={{ ...cell, padding: "0 6px", textAlign: "center", whiteSpace: "nowrap" }}>
-                            {editing && (
-                              <>
-                                <button onClick={() => removeTier(row.id, tier.id)} title="Remove this tier"
-                                  style={{ color: "var(--faint)", padding: 4 }}>
-                                  <Trash2 size={12} />
-                                </button>
-                                {index === row.tiers.length - 1 && (
-                                  <button onClick={() => addTier(row.id)} title="Add a tier"
-                                    style={{ color: "var(--faint)", padding: 4 }}>
-                                    <Plus size={12} />
-                                  </button>
-                                )}
-                              </>
-                            )}
-                          </td>
-                        </tr>
-                      )))}
-
-                      {!(editing ? draft.rows : sheet.rows).length && (
-                        <tr>
-                          <td colSpan={5} style={{ padding: 26, textAlign: "center", color: "var(--muted)", fontSize: 13 }}>
-                            No products yet. Add one to start pricing.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-
-                {editing ? (
-                  <div className="flex items-center gap-3 mt-3 flex-wrap">
-                    <button onClick={addRow}
-                      className="text-xs font-semibold inline-flex items-center gap-1.5" style={{ color: "var(--text-2)" }}>
-                      <Plus size={13} /> Add product
-                    </button>
-                    {draft.rows.length > 0 && (
-                      <button onClick={() => removeRow(draft.rows[draft.rows.length - 1].id)}
-                        className="text-xs inline-flex items-center gap-1.5" style={{ color: "var(--faint)" }}>
-                        <Trash2 size={12} /> Remove the last product
-                      </button>
-                    )}
-                    <span className="text-xs" style={{ color: "var(--faint)" }}>
-                      Nothing is saved until you press Save changes.
-                    </span>
-                  </div>
-                ) : null}
               </>
             )}
           </section>
