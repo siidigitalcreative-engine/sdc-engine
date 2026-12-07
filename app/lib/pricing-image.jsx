@@ -147,19 +147,23 @@ function mediaPreview(f, maxW, maxH) {
 function buildRecordImage({sheet,stamp}) {
  const row=sheet.rows?.[0] || {};
  const wrap=(value,limit)=>String(value??"").split("\n").flatMap(line=>{const chars=Array.from(line);const lines=[];for(let i=0;i<chars.length;i+=limit)lines.push(chars.slice(i,i+limit).join(""));return lines.length?lines:[""];});
- const fields=sheet.columns.map(c=>{
+ const populatedFields=sheet.columns.map(c=>{
   let v=row.cells?.[c.id];
   if(c.type==="single")v=(c.options||[]).find(o=>o.id===v)?.label||"";
   if(c.type==="date"&&/^\d{4}-\d{2}-\d{2}$/.test(v||"")){const [y,m,d]=v.split("-");v=(c.dateFormat||"YYYY/MM/DD").replace("YYYY",y).replace("MM",m).replace("DD",d);}
   const media=Array.isArray(v)?v.map(f=>({label:`${f.type?.startsWith("video/")?"Video":"Image"}: ${f.name}`,image:mediaPreview(f,560,360)})):[];
   if(Array.isArray(v))v="";
-  const labels=wrap(c.name,36),lines=media.length?[]:wrap(v||"—",36);
+  if (!media.length && !String(v ?? "").trim()) return null;
+  const labels=wrap(c.name,36),lines=media.length?[]:wrap(v,36);
   for(const m of media)m.lines=wrap(m.label,36);
-  return {id:c.id,labels,lines,media,height:24+labels.length*20+lines.length*24+media.reduce((n,m)=>n+m.lines.length*24+(m.image?m.image.height+12:0)+8,0)};
- });
- const title=wrap(sheet.name||"Table",28);
- const width=720,height=100+title.length*32+fields.reduce((n,f)=>n+f.height,0);
+  return {id:c.id,name:c.name,value:String(v ?? ""),labels,lines,media,height:24+labels.length*20+lines.length*24+media.reduce((n,m)=>n+m.lines.length*24+(m.image?m.image.height+12:0)+8,0)};
+ }).filter(Boolean);
+ const first=populatedFields[0];
+ const titleLabel=first?wrap(first.name,36):[];
+ const title=wrap(first?(first.media.length?first.media[0].label:first.value):(sheet.name||"Table"),28);
+ const fields=first&&!first.media.length?populatedFields.slice(1):populatedFields;
+ const width=720,height=100+titleLabel.length*20+title.length*32+fields.reduce((n,f)=>n+f.height,0);
  if(height>8192)throw new Error("This record is too large for a single PNG.");
- const element=<div style={{display:"flex",flexDirection:"column",width,height,padding:34,background:C.page,color:C.text,fontFamily:"Inter, InterExt"}}>{title.map((line,j)=><div key={j} style={{display:"flex",fontSize:26,height:32,fontWeight:700}}>{line}</div>)}<div style={{display:"flex",fontSize:13,color:C.muted,marginBottom:16}}>{stamp||""}</div>{fields.map(f=><div key={f.id} style={{display:"flex",flexDirection:"column",height:f.height,padding:12,background:C.card,borderBottom:`1px solid ${C.border}`}}>{f.labels.map((line,j)=><div key={j} style={{display:"flex",fontSize:14,height:20,color:C.muted,fontWeight:700}}>{line}</div>)}{f.lines.map((line,j)=><div key={j} style={{display:"flex",fontSize:18,height:24}}>{line}</div>)}{f.media.map((m,i)=><div key={i} style={{display:"flex",flexDirection:"column",marginBottom:8}}>{m.lines.map((line,j)=><div key={j} style={{display:"flex",fontSize:18,height:24}}>{line}</div>)}{m.image?<img src={m.image.src} width={m.image.width} height={m.image.height} style={{marginTop:6,marginBottom:6}}/>:null}</div>)}</div>)}</div>;
+ const element=<div style={{display:"flex",flexDirection:"column",width,height,padding:34,background:C.page,color:C.text,fontFamily:"Inter, InterExt"}}>{titleLabel.map((line,j)=><div key={`label-${j}`} style={{display:"flex",fontSize:14,height:20,color:C.muted,fontWeight:700}}>{line}</div>)}{title.map((line,j)=><div key={j} style={{display:"flex",fontSize:26,height:32,fontWeight:700}}>{line}</div>)}<div style={{display:"flex",fontSize:13,color:C.muted,marginBottom:16}}>{stamp||""}</div>{fields.map(f=><div key={f.id} style={{display:"flex",flexDirection:"column",height:f.height,padding:12,background:C.card,borderBottom:`1px solid ${C.border}`}}>{f.labels.map((line,j)=><div key={j} style={{display:"flex",fontSize:14,height:20,color:C.muted,fontWeight:700}}>{line}</div>)}{f.lines.map((line,j)=><div key={j} style={{display:"flex",fontSize:18,height:24}}>{line}</div>)}{f.media.map((m,i)=><div key={i} style={{display:"flex",flexDirection:"column",marginBottom:8}}>{m.lines.map((line,j)=><div key={j} style={{display:"flex",fontSize:18,height:24}}>{line}</div>)}{m.image?<img src={m.image.src} width={m.image.width} height={m.image.height} style={{marginTop:6,marginBottom:6}}/>:null}</div>)}</div>)}</div>;
  return {element,width,height};
 }
