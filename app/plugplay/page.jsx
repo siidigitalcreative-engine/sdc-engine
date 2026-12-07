@@ -11,6 +11,7 @@ import { rowsOf, scheduleItems, stagesOf, upcomingHolidays } from "../lib/work-c
 import { normalizeTools, toolIcon, toolNameFrom, withScheme } from "../lib/tool-links";
 import { upload as uploadToBlob } from "@vercel/blob/client";
 import { useLarkSend } from "../LarkSend";
+import BranchConnector, { BRANCH_H } from "../BranchConnector";
 
 const ACCENT = "linear-gradient(135deg,#FFAA62 0%,#E53E30 100%)";
 const ON_ACCENT = "var(--on-accent)";
@@ -46,9 +47,6 @@ const ROW_GAP = 18;
 
 /* A guide's decision colour, shared by the diamond marker, the card and the
    connector that fans out below it, so the three read as one thing. */
-const BRANCH = "#E0A93C";
-const BRANCH_H = 36;   // the room the connector takes between a decision and its branches
-const RAIL_W = 44;     // the 30px number marker plus the 14px gutter before a card
 
 const field = { background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text)" };
 const panel = { background: "var(--card)", border: "1px solid var(--border)" };
@@ -2218,34 +2216,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                           {line}
                         </div>
                       ) : line}
-                      {branches && (() => {
-                        /* The connector under a decision.
-
-                           Every card in a row is the same width, and they all
-                           begin past the number rail, so one formula gives the
-                           centre of each: the lines are placed from the real
-                           geometry rather than stitched out of per-cell pieces,
-                           which is what keeps the drops identical and square
-                           under the cards however many there are. */
-                        const n = nextRow.length;
-                        const card = `((100% - ${(n - 1) * ROW_GAP}px) / ${n})`;
-                        const centre = (k) => `calc(${k} * (${card} + ${ROW_GAP}px) + ${card} / 2)`;
-                        const bar = { position: "absolute", background: BRANCH, borderRadius: 1 };
-                        const mid = BRANCH_H / 2 - 1;
-                        return (
-                          <div aria-hidden="true" className="tp-branch"
-                            style={{ height: BRANCH_H, marginLeft: RAIL_W, width: `calc(100% - ${RAIL_W}px)` }}>
-                            {/* down from the decision card, which fills this width on its own */}
-                            <span className="tp-branch-trunk" style={{ ...bar, left: "50%", top: 0, height: mid + 2, width: 2, transform: "translateX(-50%)" }} />
-                            {/* across, from the first card's centre to the last */}
-                            <span className="tp-branch-fan" style={{ ...bar, top: mid, height: 2, left: `calc(${centre(0)} - 1px)`, right: `calc(100% - (${centre(n - 1)}) - 1px)` }} />
-                            {/* and down onto the top edge of each one */}
-                            {nextRow.map(({ item: child }, k) => (
-                              <span key={child.id} className="tp-branch-fan" style={{ ...bar, top: mid, bottom: 0, width: 2, left: centre(k), transform: "translateX(-50%)" }} />
-                            ))}
-                          </div>
-                        );
-                      })()}
+                      {branches && <BranchConnector count={nextRow.length} />}
                       {/* The decision connector already occupies the full
                           gap to its branch cards. Do not add the normal 18px
                           row spacer after it; keep the drop target expandable
