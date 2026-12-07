@@ -15,7 +15,7 @@ export default function TableGrid({data,editing=false,disabled=false,onChange,on
    target.addEventListener('pointermove',move);target.addEventListener('lostpointercapture',stop);
  };
  const removeColumn=id=>{if(!window.confirm('Delete this column and its contents?'))return;onChange(d=>({...d,columns:d.columns.filter(c=>c.id!==id),rows:d.rows.map(r=>{const cells={...r.cells};delete cells[id];return {...r,cells};})}));};
- return <div className="rounded-2xl overflow-x-auto" style={{border:"1px solid var(--border)",background:"var(--card)"}}>
+ return <div className="rounded-2xl overflow-x-auto" style={{border:"1px solid var(--border)",background:"var(--card)",width:"fit-content",maxWidth:"100%"}}>
  <table style={{borderCollapse:"collapse",tableLayout:"fixed",width:columns.reduce((n,c)=>n+c.width,0)+(editing?48:0),minWidth:0}}>
  <colgroup>{columns.map(c=><col key={c.id} style={{width:c.width}}/>)}{editing&&<col style={{width:48}}/>}</colgroup>
  <thead><tr>{columns.map(c=><th key={c.id} style={{...cell,color:"var(--muted)",textAlign:"left",fontSize:11,padding:editing?4:12}}>
