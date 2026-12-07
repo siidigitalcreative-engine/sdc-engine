@@ -12,6 +12,7 @@ import { normalizeTools, toolIcon, toolNameFrom, withScheme } from "../lib/tool-
 import { upload as uploadToBlob } from "@vercel/blob/client";
 import { useLarkSend } from "../LarkSend";
 import BranchConnector, { BRANCH_H } from "../BranchConnector";
+import StepMarker from "../StepMarker";
 
 const ACCENT = "linear-gradient(135deg,#FFAA62 0%,#E53E30 100%)";
 const ON_ACCENT = "var(--on-accent)";
@@ -1856,24 +1857,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         <div key={item.id} data-idx={i} className="flex gap-3.5">
           {num ? (
             <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
-              {decision ? (
-                /* A diamond that fills the same 30px the circles use, so the
-                   markers stay on one line down the page whatever a card is.
-                   The number is ordinary text, not SVG text, so it sits the
-                   way every other number on the board does. */
-                <span className="shrink-0 flex items-center justify-center" style={{ width: 30, height: 30, position: "relative" }}>
-                  <svg aria-hidden="true" width="30" height="30" viewBox="0 0 30 30" style={{ position: "absolute", inset: 0, display: "block" }}>
-                    <path d="M15 2 28 15 15 28 2 15Z" fill="var(--card)" stroke={accent} strokeWidth="2" strokeLinejoin="round" />
-                  </svg>
-                  <span className="font-semibold tabular-nums"
-                    style={{ position: "relative", color: accent, lineHeight: 1, fontSize: String(num).length > 2 ? 9.5 : 11.5 }}>
-                    {num}
-                  </span>
-                </span>
-              ) : (
-                <span className="rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
-                  style={{ height: 30, width: 30, background: "var(--card)", color: accent, border: `2px solid ${accent}` }}>{num}</span>
-              )}
+              <StepMarker num={num} color={accent} diamond={decision} />
               {!last && <span className="flex-1" style={{ width: 2, background: "var(--grid)", minHeight: 14, marginBottom: -gapBelow }} />}
             </div>
           ) : null}
@@ -1953,10 +1937,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
             empty one behind is what pushed side-by-side cards apart. */}
         {num ? (
           <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
-            <span className="rounded-full flex items-center justify-center text-xs font-semibold shrink-0"
-              style={{ height: 30, width: 30, background: isDone ? st.color : "var(--card)", color: isDone ? "#fff" : st.color, border: `2px solid ${st.color}` }}>
-              {isDone ? <Check size={14} /> : num}
-            </span>
+            <StepMarker num={num} color={st.color} done={isDone} check={isDone} />
             {/* The negative margin carries the line down through the gap below
                 the row, so it runs into the next number rather than stopping
                 at the bottom of this card. */}
