@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { addSheet, readPricing, removeSheet, updateSheet } from "../../lib/pricing-store";
+import { addSheet, readPricing, removeSheet, updateSheet, setRowSharing } from "../../lib/pricing-store";
 import { viewerScope } from "../../lib/scope";
 import { getAuthenticatedMember } from "../../lib/auth-token";
 
@@ -60,6 +60,10 @@ export async function PATCH(request) {
 
     const scope = await viewerScope(actor, request);
     const body = await request.json();
+    if (body.rowShare) {
+      const state = await setRowSharing(body.id, body.rowShare.rowId, body.rowShare.enabled === true, scope);
+      return json({ sheets: visible(state.sheets, scope) });
+    }
     const patch = { ...(body.patch || {}) };
     if (patch.department !== undefined && !scope.isAdmin) delete patch.department;
 
