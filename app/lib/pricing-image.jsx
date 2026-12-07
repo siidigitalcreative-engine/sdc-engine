@@ -125,6 +125,12 @@ export function buildPricingImage(payload = {}) {
   return { element, width, height };
 }
 
+// Match the saved table's Single Option pill colors and rounded styling.
+function optionPill(option, label, fontSize = 12) {
+ const background = /^#[0-9a-f]{6}$/i.test(option?.color || "") ? option.color : "#64748b";
+ return <div style={{display:"flex",alignSelf:"flex-start",alignItems:"center",background,color:"#fff",borderRadius:999,padding:"4px 8px",fontSize,lineHeight:1}}>{label}</div>;
+}
+
 function buildGridImage({sheet,stamp}) {
  const columns=sheet.columns,rows=sheet.rows||[];
  const widths=columns.map(c=>Math.max(80,Math.min(4000,Number(c.width)||180)));
@@ -132,7 +138,7 @@ function buildGridImage({sheet,stamp}) {
  const width=Math.max(360,widths.reduce((a,b)=>a+b,0)+68),height=150+heights.reduce((a,b)=>a+b,0);
  if(width>8192||height>8192||width*height>16000000) throw new Error("Table is too large for a single PNG. Reduce dimensions before exporting.");
  const box=(w,h)=>({display:"flex",width:w,height:h,padding:8,borderRight:`1px solid ${C.border}`,borderBottom:`1px solid ${C.border}`,overflow:"hidden",fontSize:13});
- const element=<div style={{display:"flex",flexDirection:"column",width,height,background:C.page,color:C.text,padding:34,fontFamily:"Inter, InterExt"}}><div style={{display:"flex",fontSize:24,fontWeight:700}}>{fit(sheet.name,width-68,24)}</div><div style={{display:"flex",fontSize:12,color:C.muted,marginBottom:12}}>{fit([sheet.note,stamp].filter(Boolean).join(" · "),width-68,12)}</div><div style={{display:"flex",background:C.card}}>{columns.map((c,i)=><div key={c.id} style={{...box(widths[i],34),fontWeight:700}}>{fit(c.name,widths[i],13)}</div>)}</div>{rows.map((r,j)=><div key={r.id} style={{display:"flex",background:C.card}}>{columns.map((c,i)=>{let v=r.cells?.[c.id];if(c.type==="single")v=(c.options||[]).find(o=>o.id===v)?.label||"";if(c.type==="date"&&/^\d{4}-\d{2}-\d{2}$/.test(v||"")){const [y,m,d]=v.split("-");v=(c.dateFormat||"YYYY/MM/DD").replace("YYYY",y).replace("MM",m).replace("DD",d);}return <div key={c.id} style={{...box(widths[i],heights[j]),flexDirection:"column"}}>{Array.isArray(v)?v.map((f,k)=>{const image=mediaPreview(f,widths[i]-16,240);return <div key={k} style={{display:"flex",flexDirection:"column",marginBottom:4}}>{image?<img src={image.src} width={image.width} height={image.height}/>:<div style={{display:"flex",height:18}}>Preview unavailable</div>}</div>}):fit(v,widths[i],13)}</div>;})}</div>)}</div>;
+ const element=<div style={{display:"flex",flexDirection:"column",width,height,background:C.page,color:C.text,padding:34,fontFamily:"Inter, InterExt"}}><div style={{display:"flex",fontSize:24,fontWeight:700}}>{fit(sheet.name,width-68,24)}</div><div style={{display:"flex",fontSize:12,color:C.muted,marginBottom:12}}>{fit([sheet.note,stamp].filter(Boolean).join(" · "),width-68,12)}</div><div style={{display:"flex",background:C.card}}>{columns.map((c,i)=><div key={c.id} style={{...box(widths[i],34),fontWeight:700}}>{fit(c.name,widths[i],13)}</div>)}</div>{rows.map((r,j)=><div key={r.id} style={{display:"flex",background:C.card}}>{columns.map((c,i)=>{let v=r.cells?.[c.id];const option=c.type==="single"?(c.options||[]).find(o=>o.id===v):null;if(c.type==="single")v=option?.label||"";if(c.type==="date"&&/^\d{4}-\d{2}-\d{2}$/.test(v||"")){const [y,m,d]=v.split("-");v=(c.dateFormat||"YYYY/MM/DD").replace("YYYY",y).replace("MM",m).replace("DD",d);}return <div key={c.id} style={{...box(widths[i],heights[j]),flexDirection:"column"}}>{Array.isArray(v)?v.map((f,k)=>{const image=mediaPreview(f,widths[i]-16,240);return <div key={k} style={{display:"flex",flexDirection:"column",marginBottom:4}}>{image?<img src={image.src} width={image.width} height={image.height}/>:<div style={{display:"flex",height:18}}>Preview unavailable</div>}</div>}):option?optionPill(option,fit(v,widths[i]-16,12)):fit(v,widths[i],13)}</div>;})}</div>)}</div>;
  return {element,width,height};
 }
 
@@ -149,14 +155,15 @@ function buildRecordImage({sheet,stamp}) {
  const wrap=(value,limit)=>String(value??"").split("\n").flatMap(line=>{const chars=Array.from(line);const lines=[];for(let i=0;i<chars.length;i+=limit)lines.push(chars.slice(i,i+limit).join(""));return lines.length?lines:[""];});
  const populatedFields=sheet.columns.map(c=>{
   let v=row.cells?.[c.id];
-  if(c.type==="single")v=(c.options||[]).find(o=>o.id===v)?.label||"";
+  const option=c.type==="single"?(c.options||[]).find(o=>o.id===v):null;
+  if(c.type==="single")v=option?.label||"";
   if(c.type==="date"&&/^\d{4}-\d{2}-\d{2}$/.test(v||"")){const [y,m,d]=v.split("-");v=(c.dateFormat||"YYYY/MM/DD").replace("YYYY",y).replace("MM",m).replace("DD",d);}
   const media=Array.isArray(v)?v.map(f=>({label:f.type?.startsWith("video/")?"Video attachment":"Image attachment",image:mediaPreview(f,560,360)})):[];
   if(Array.isArray(v))v="";
   if (!media.length && !String(v ?? "").trim()) return null;
   const labels=wrap(c.name,36),lines=media.length?[]:wrap(v,36);
   for(const m of media)m.lines=m.image?[]:wrap("Preview unavailable",36);
-  return {id:c.id,name:c.name,value:String(v ?? ""),labels,lines,media,height:24+labels.length*20+lines.length*24+media.reduce((n,m)=>n+m.lines.length*24+(m.image?m.image.height+12:0)+8,0)};
+  return {id:c.id,option,name:c.name,value:String(v ?? ""),labels,lines,media,height:24+labels.length*20+lines.length*(option?28:24)+media.reduce((n,m)=>n+m.lines.length*24+(m.image?m.image.height+12:0)+8,0)};
  }).filter(Boolean);
  const first=populatedFields[0];
  const titleLabel=first?wrap(first.name,36):[];
@@ -164,6 +171,6 @@ function buildRecordImage({sheet,stamp}) {
  const fields=first&&!first.media.length?populatedFields.slice(1):populatedFields;
  const width=720,height=100+titleLabel.length*20+title.length*32+fields.reduce((n,f)=>n+f.height,0);
  if(height>8192)throw new Error("This record is too large for a single PNG.");
- const element=<div style={{display:"flex",flexDirection:"column",width,height,padding:34,background:C.page,color:C.text,fontFamily:"Inter, InterExt"}}>{titleLabel.map((line,j)=><div key={`label-${j}`} style={{display:"flex",fontSize:14,height:20,color:C.muted,fontWeight:700}}>{line}</div>)}{title.map((line,j)=><div key={j} style={{display:"flex",fontSize:26,height:32,fontWeight:700}}>{line}</div>)}<div style={{display:"flex",fontSize:13,color:C.muted,marginBottom:16}}>{stamp||""}</div>{fields.map(f=><div key={f.id} style={{display:"flex",flexDirection:"column",height:f.height,padding:12,background:C.card,borderBottom:`1px solid ${C.border}`}}>{f.labels.map((line,j)=><div key={j} style={{display:"flex",fontSize:14,height:20,color:C.muted,fontWeight:700}}>{line}</div>)}{f.lines.map((line,j)=><div key={j} style={{display:"flex",fontSize:18,height:24}}>{line}</div>)}{f.media.map((m,i)=><div key={i} style={{display:"flex",flexDirection:"column",marginBottom:8}}>{m.lines.map((line,j)=><div key={j} style={{display:"flex",fontSize:18,height:24}}>{line}</div>)}{m.image?<img src={m.image.src} width={m.image.width} height={m.image.height} style={{marginTop:6,marginBottom:6}}/>:null}</div>)}</div>)}</div>;
+ const element=<div style={{display:"flex",flexDirection:"column",width,height,padding:34,background:C.page,color:C.text,fontFamily:"Inter, InterExt"}}>{titleLabel.map((line,j)=><div key={`label-${j}`} style={{display:"flex",fontSize:14,height:20,color:C.muted,fontWeight:700}}>{line}</div>)}{title.map((line,j)=><div key={j} style={{display:"flex",fontSize:26,height:32,fontWeight:700}}>{first?.option?optionPill(first.option,line,20):line}</div>)}<div style={{display:"flex",fontSize:13,color:C.muted,marginBottom:16}}>{stamp||""}</div>{fields.map(f=><div key={f.id} style={{display:"flex",flexDirection:"column",height:f.height,padding:12,background:C.card,borderBottom:`1px solid ${C.border}`}}>{f.labels.map((line,j)=><div key={j} style={{display:"flex",fontSize:14,height:20,color:C.muted,fontWeight:700}}>{line}</div>)}{f.lines.map((line,j)=><div key={j} style={{display:"flex",fontSize:18,height:f.option?28:24,alignItems:"center"}}>{f.option?optionPill(f.option,line,16):line}</div>)}{f.media.map((m,i)=><div key={i} style={{display:"flex",flexDirection:"column",marginBottom:8}}>{m.lines.map((line,j)=><div key={j} style={{display:"flex",fontSize:18,height:24}}>{line}</div>)}{m.image?<img src={m.image.src} width={m.image.width} height={m.image.height} style={{marginTop:6,marginBottom:6}}/>:null}</div>)}</div>)}</div>;
  return {element,width,height};
 }
