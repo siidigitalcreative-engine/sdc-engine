@@ -114,3 +114,21 @@ select:not(.appearance-none) {
    Note the min-width here outranks a min-w-[...] utility, since this rule
    comes after them: on anything that needs a minimum width, use `truncate`. */
 .tp-clip { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* The connector under a decision card in a guide.
+
+   A trunk drops from the card's centre, then a rail reaches out to the centre
+   of each branch card below. The cells here mirror the card row exactly, same
+   gap and same widths, and each one carries the offset of its card's own
+   number rail, so the drops land on the cards rather than near them. */
+.tp-branch { position: relative; }
+.tp-branch-cells { display: flex; gap: 18px; height: 100%; }
+.tp-branch-cells > * { flex: 1 1 0; min-width: 0; position: relative; }
+.tp-branch-trunk { position: absolute; top: 0; height: 12px; width: 2px; transform: translateX(-50%); }
+
+@media (max-width: 760px) {
+  /* The branch cards stack on a phone, so there is no fan to draw: the trunk
+     alone carries on down to the first of them. */
+  .tp-branch-cells { display: none; }
+  .tp-branch-trunk { height: 100%; }
+}
