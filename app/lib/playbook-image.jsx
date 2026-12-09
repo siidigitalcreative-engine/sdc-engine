@@ -741,11 +741,10 @@ export function buildPlaybookImage(payload = {}) {
             const routes = stageLayout.routes;
             const before = stageLayouts[si - 1];
             const cameFrom = before?.lanes?.[before.lanes.length - 1]?.rows?.slice(-1)[0]?.row?.slice(-1)[0];
-            const from = routes && cameFrom?.decision ? String(cameFrom.title || "").trim().slice(0, 60) : "";
-            /* A route that splits again sits in this same band under a name
-               like "No > Return it", and is not an alternative to the route it
-               came out of, so the band does not say it is. */
-            const nested = routes && lanes.some((l) => String(l.lane?.label || "").includes(" > "));
+            /* An imported band carries the question it came out of; anything
+               else falls back to the card just above it. */
+            const asked = String(stageLayout.stage?.routeFrom || "").trim().slice(0, 60);
+            const from = !routes ? "" : asked || (cameFrom?.decision ? String(cameFrom.title || "").trim().slice(0, 60) : "");
             const centre = (k) => Math.round(BAND_PAD + k * (width + RAIL + LANE_GAP) + (width + RAIL) / 2);
 
             return (
@@ -769,7 +768,7 @@ export function buildPlaybookImage(payload = {}) {
                     <div style={{
                       display: "flex", fontSize: 10, fontWeight: 700, letterSpacing: 1.2,
                       textTransform: "uppercase", color: GUIDE.decision, marginBottom: 10, marginLeft: 2,
-                    }}>{`${lanes.length} routes${from ? ` from ${from}` : ""} — ${nested ? "follow the one that applies" : "one or the other"}`}</div>
+                    }}>{`${lanes.length} routes${from ? ` from ${from}` : ""} — one or the other`}</div>
                   ) : null}
                   {row}
                 </div>
