@@ -102,49 +102,110 @@ function pickPage(file, nodeId) {
     .sort((a, b) => b.count - a.count)[0].page;
 }
 
-/* The order to read the cards in: follow the arrows from each starting card,
-   and fall back to reading down the page for anything nothing points at. */
-function order(cards, edges) {
+/* Reading the drawing in order.
+
+   A chain of arrows is a column of cards. Where a card splits, the answers
+   become lanes that sit side by side, each carrying its own chain, which is
+   how the board draws two routes through the same process. A split whose
+   answers go nowhere stays one row of cards instead, so a plain yes/no keeps
+   the connector drawn under it rather than becoming two empty lanes.
+
+   Where the routes meet again — a card several arrows point at — the lanes
+   close and the guide carries on in one column. */
+function plan(cards, edges) {
   const byId = new Map(cards.map((c) => [c.id, c]));
-  const out = new Map();                 // card -> the cards it points at
-  const into = new Map();                // card -> how many point at it
+  const out = new Map();
+  const into = new Map();
   for (const { from, to } of edges) {
     if (!byId.has(from) || !byId.has(to) || from === to) continue;
     if (!out.has(from)) out.set(from, []);
     if (!out.get(from).includes(to)) out.get(from).push(to);
     into.set(to, (into.get(to) || 0) + 1);
   }
-  /* Answers read left to right, as they are drawn. */
   for (const list of out.values()) {
     list.sort((a, b) => midX(box(byId.get(a))) - midX(box(byId.get(b))));
   }
 
   const reading = [...cards].sort((a, b) => (midY(box(a)) - midY(box(b))) || (midX(box(a)) - midX(box(b))));
-  const roots = reading.filter((c) => !into.get(c.id));
   const seen = new Set();
-  const rows = [];                       // each row is one or more cards side by side
+  const steps = [];                       // what the guide is made of, in order
 
-  const follow = (card) => {
-    if (seen.has(card.id)) return;
-    seen.add(card.id);
-    rows.push([card]);
-    const next = (out.get(card.id) || []).map((id) => byId.get(id)).filter((c) => c && !seen.has(c.id));
-    if (!next.length) return;
-    if (next.length === 1) { follow(next[0]); return; }
-    /* A split: the answers sit side by side, then each carries on below. */
-    next.forEach((c) => seen.add(c.id));
-    rows.push(next);
-    for (const c of next) {
-      for (const id of out.get(c.id) || []) {
-        const onward = byId.get(id);
-        if (onward && !seen.has(onward.id)) follow(onward);
-      }
-    }
+  const nextOf = (card) => (out.get(card.id) || []).map((id) => byId.get(id)).filter(Boolean);
+  const meets = (card) => (into.get(card.id) || 0) > 1;     // several arrows point at it
+
+  const card = (node, { beside = false, decision = false } = {}) => {
+    steps.push({ node, beside, decision: decision || node.shapeType === "DIAMOND" });
+  };
+  let banded = false;                     // a band of lanes is open
+  const heading = (label, alongside) => {
+    steps.push({ heading: label, alongside });
+    banded = !!alongside;                 // a plain heading closes the band
   };
 
-  for (const root of roots) follow(root);
-  for (const card of reading) if (!seen.has(card.id)) follow(card);   // islands, and anything in a loop
-  return { rows, out };
+  /* One column of cards, stopping where the routes meet again. Returns the
+     card they meet at, so the caller can carry on from there.
+
+     Lanes only open at the top level: a guide is stages, then lanes, then
+     rows, with nowhere to put a lane inside a lane. A split further in reads
+     as a row of answers with their chains following on in the same lane. */
+  const run = (from, { lane = false, depth = 0 } = {}) => {
+    let here = from;
+    let join = null;
+    while (here && !seen.has(here.id)) {
+      if (lane && here !== from && meets(here)) { join = here; break; }
+      seen.add(here.id);
+      const next = nextOf(here).filter((c) => !seen.has(c.id));
+      const branching = next.length > 1;
+      card(here, { decision: branching });
+
+      if (!branching) { here = next[0] || null; continue; }
+
+      /* Each answer becomes a lane when it carries a chain of its own and
+         there is still room for lanes. Otherwise the answers read as one row
+         and their chains follow underneath. */
+      const carries = next.some((c) => nextOf(c).some((onward) => !seen.has(onward.id)));
+      if (!carries || depth > 0) {
+        next.forEach((answer, i) => { seen.add(answer.id); card(answer, { beside: i > 0 }); });
+        let meeting = null;
+        for (const answer of next) {
+          for (const onward of nextOf(answer).filter((c) => !seen.has(c.id))) {
+            const end = run(onward, { lane, depth });
+            if (end && !meeting) meeting = end;
+          }
+        }
+        here = meeting;
+        continue;
+      }
+
+      const after = clean(split(words(here)).title) || "the decision";
+      let meeting = null;
+      next.forEach((answer, i) => {
+        heading(clean(split(words(answer)).title) || `Answer ${i + 1}`, i > 0);
+        const end = run(answer, { lane: true, depth: depth + 1 });
+        if (end && !meeting) meeting = end;
+      });
+      if (meeting) {
+        heading(`After ${after}`, false);
+        here = meeting;
+      } else {
+        here = null;
+      }
+    }
+    return join;
+  };
+
+  /* Whatever comes next after a band of lanes starts a column of its own,
+     rather than dropping into whichever lane happened to be last. */
+  const start = (from) => {
+    if (seen.has(from.id)) return;
+    if (banded) heading("Also on this board", false);
+    run(from);
+  };
+
+  const roots = reading.filter((c) => !into.get(c.id));
+  for (const root of roots) start(root);
+  for (const card of reading) start(card);          // islands, and anything in a loop
+  return steps;
 }
 
 /* Turn one page of a board into the items a guide is made of. */
@@ -174,7 +235,7 @@ export function boardToFlow(file, { nodeId = "", name = "" } = {}) {
   })).filter((e) => e.from && e.to);
   if (cards.length > 1 && !edges.length) warnings.push("Nothing was joined up, so the cards are in the order they are drawn.");
 
-  const { rows, out } = order(cards, edges);
+  const planned = plan(cards, edges);
 
   /* Which section a card sits in. The smallest section that holds it wins,
      so a section inside a section still reads correctly. */
@@ -198,30 +259,52 @@ export function boardToFlow(file, { nodeId = "", name = "" } = {}) {
   const items = [];
   const wanted = [];                     // the pictures to fetch, with where each one goes
   let openSection = null;
+  let inLanes = false;
 
-  rows.forEach((row) => {
-    row.forEach((card, index) => {
-      const section = sectionOf(card);
-      if (index === 0 && (section?.id || "") !== (openSection?.id || "")) {
+  for (const entry of planned) {
+    /* A heading the walk asked for: the name of a branch, or the point where
+       the branches meet again. */
+    if (entry.heading) {
+      items.push({ kind: "section", label: entry.heading, ...(entry.alongside ? { alongside: true } : {}) });
+      inLanes = true;
+      openSection = null;
+      continue;
+    }
+
+    const node = entry.node;
+    /* A FigJam section of its own, when we are not already inside the lanes
+       of a decision: two headings in a row would read as two empty lanes. */
+    if (!inLanes && !entry.beside) {
+      const section = sectionOf(node);
+      if ((section?.id || "") !== (openSection?.id || "")) {
         openSection = section;
         if (section) items.push({ kind: "section", label: clean(section.name) || "Section" });
       }
-      const { title, desc } = split(words(card));
-      const branches = (out.get(card.id) || []).length > 1;
-      const decision = card.shapeType === "DIAMOND" || branches;
-      items.push({
-        kind: "step",
-        title: title || (decision ? "Decision" : "Step"),
-        desc,
-        ...(decision ? { decision: true } : {}),
-        ...(index ? { beside: true } : {}),
-        images: [],
-      });
-      for (const picture of imagesFor.get(card.id) || []) {
-        wanted.push({ nodeId: picture.id, item: items.length - 1 });
-      }
+    }
+
+    const { title, desc } = split(words(node));
+    items.push({
+      kind: "step",
+      title: title || (entry.decision ? "Decision" : "Step"),
+      desc,
+      ...(entry.decision ? { decision: true } : {}),
+      ...(entry.beside ? { beside: true } : {}),
+      images: [],
     });
-  });
+    for (const picture of imagesFor.get(node.id) || []) {
+      wanted.push({ nodeId: picture.id, item: items.length - 1 });
+    }
+  }
+
+  /* A heading the walk opened but nothing landed under: drop it, and if it was
+     the one holding a band of lanes open, let the next lane take its place. */
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    if (items[i].kind !== "section") continue;
+    const next = items[i + 1];
+    if (next && next.kind !== "section") continue;
+    if (!items[i].alongside && next?.kind === "section" && next.alongside) delete next.alongside;
+    items.splice(i, 1);
+  }
 
   return {
     /* A link to one section names the guide after that section; a link to the
