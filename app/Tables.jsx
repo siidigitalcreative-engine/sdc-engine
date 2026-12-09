@@ -5,6 +5,7 @@ import { upload as uploadToBlob } from "@vercel/blob/client";
 import TableGrid from "./TableGrid";
 import {
   Plus, Trash2, Globe2, Copy, ExternalLink, Send, Image as ImageIcon, Pencil, Check,
+  PanelLeftClose, PanelLeftOpen,
 } from "lucide-react";
 import { useLarkSend } from "./LarkSend";
 
@@ -39,6 +40,17 @@ export default function Tables({ deptView }) {
   const writeSeq = useRef(0);
   const busyRef = useRef(false);
   const editingRef = useRef(false);
+
+  /* The list of tables can be folded away to give a wide table the whole
+     width. Remembered on this browser, so it stays as it was left. */
+  const [listOpen, setListOpen] = useState(true);
+  useEffect(() => {
+    try { setListOpen(window.localStorage.getItem("sdc.tables.list") !== "hidden"); } catch { /* private window */ }
+  }, []);
+  const toggleList = () => setListOpen((open) => {
+    try { window.localStorage.setItem("sdc.tables.list", open ? "hidden" : "shown"); } catch { /* private window */ }
+    return !open;
+  });
 
   /* Switching department mid-edit would leave a draft belonging to a table
      that is no longer on screen, so the edit is dropped with it. */
@@ -107,7 +119,9 @@ export default function Tables({ deptView }) {
 
   const [uploading,setUploading] = useState(false);
   const uid = () => crypto.randomUUID();
-  const addRow = () => setDraft(d=>({...d,rows:[...d.rows,{id:uid(),height:42,cells:Object.fromEntries(d.columns.map(c=>[c.id,c.type==="attachment"?[]:c.defaultValue||""]))}]}));
+  /* Matching the first row, as in the table itself: the shape of the table
+     survives adding to it, and any row can still be dragged taller. */
+  const addRow = () => setDraft(d=>({...d,rows:[...d.rows,{id:uid(),height:d.rows[0]?.height||42,cells:Object.fromEntries(d.columns.map(c=>[c.id,c.type==="attachment"?[]:c.defaultValue||""]))}]}));
   const uploadCell = async (rid,cid,files) => {
     setUploading(true); setError("");
     try {
@@ -262,12 +276,22 @@ export default function Tables({ deptView }) {
     }
   };
 
+  const listToggle = (label) => (
+    <button onClick={toggleList} title={listOpen ? "Hide the list of tables" : "Show the list of tables"}
+      aria-expanded={listOpen}
+      className="tp-ib rounded-full px-2.5 py-2 text-sm font-medium inline-flex items-center gap-1.5 shrink-0"
+      style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
+      {listOpen ? <PanelLeftClose size={14} /> : <PanelLeftOpen size={14} />}
+      {label ? <span>{label}</span> : null}
+    </button>
+  );
+
   return (
     <>
       <div>
         <div className="flex gap-4 items-start flex-col lg:flex-row">
           {/* the tables in this department */}
-          <aside className="w-full lg:w-60 shrink-0">
+          {listOpen && <aside className="w-full lg:w-60 shrink-0">
             <div className="flex items-center gap-2 mb-2">
               <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>Tables</span>
               <button onClick={newSheet} disabled={busy || uploading || editing}
@@ -300,17 +324,19 @@ export default function Tables({ deptView }) {
                 </p>
               )}
             </div>
-          </aside>
+          </aside>}
 
           {/* the table */}
           <section className="flex-1 min-w-0 w-full">
             {!sheet ? (
-              <div className="rounded-2xl p-10 text-center" style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
+              <div className="rounded-2xl p-10 text-center flex flex-col items-center gap-3" style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
                 <p className="text-sm" style={{ color: "var(--muted)" }}>Pick a table, or create one.</p>
+                {!listOpen && listToggle("Show the tables")}
               </div>
             ) : (
               <>
                 <div className="flex items-center gap-2 mb-3 flex-wrap">
+                  {listToggle("")}
                   <div className="mr-auto min-w-0">
                     {editing ? (
                       <>
