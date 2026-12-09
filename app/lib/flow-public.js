@@ -5,7 +5,7 @@ import { readTemplatesState } from "./flow-template-store";
 import { listDepartments } from "./department-store";
 import { readMembersState } from "./member-store";
 import { readStatusesState } from "./status-store";
-import { rowsOf, scheduleItems, stagesOf } from "./work-calendar";
+import { bandRoute, laneName, rowsOf, scheduleItems, stagesOf } from "./work-calendar";
 import { toolIcon } from "./tool-links";
 
 /* The board behind a public link.
@@ -85,7 +85,12 @@ export async function getPublicPlaybook(token, view) {
   };
 
   let n = 0;
-  const stages = stagesOf(flow).map((stage) => ({
+  const stages = stagesOf(flow).map((stage) => {
+    /* An imported band names each lane "<question> > <answer>": the question
+       is shown once on the band, so each lane keeps only its answer. */
+    const asked = bandRoute(stage.lanes.map((ln) => ln.section?.label || ""));
+    return {
+    routeFrom: asked,
     lanes: stage.lanes.map((lane) => {
       const sec = lane.section;
       const limited = !open && sec?.access?.mode === "chosen";
@@ -130,14 +135,15 @@ export async function getPublicPlaybook(token, view) {
       });
 
       return {
-        label: reason === "restricted" ? "Restricted section" : (sec?.label || ""),
+        label: reason === "restricted" ? "Restricted section" : laneName(sec?.label || "", asked),
         color: sec?.dept ? (deptById[sec.dept]?.color || "") : "",
         closed: reason || null,
         count: lane.steps.length,
         rows: reason ? [] : rows,
       };
     }),
-  }));
+    };
+  });
 
   const steps = (flow.items || []).filter((i) => i.kind === "step").length;
   const done = (flow.items || []).filter((i) => i.kind === "step" && i.status === doneStatus).length;
