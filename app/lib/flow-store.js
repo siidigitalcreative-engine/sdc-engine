@@ -180,7 +180,10 @@ function normalizeSku(entry = {}) {
   const qty = Number(entry.qty);
   return {
     sku: code,
-    name: clean(entry.name ?? entry.description, 160),
+    /* The product's name, and a line about it. A record from before there was
+       a name field kept its text under name, which is where it stays. */
+    name: clean(entry.name, 160),
+    ...(clean(entry.desc ?? entry.description, 240) ? { desc: clean(entry.desc ?? entry.description, 240) } : {}),
     ...(Number.isFinite(qty) && qty > 0 ? { qty: Math.round(qty) } : {}),
     // Where it came from: typed in here, or handed over by the SKU app.
     ...(entry.via === "sku-app" ? { via: "sku-app" } : {}),
