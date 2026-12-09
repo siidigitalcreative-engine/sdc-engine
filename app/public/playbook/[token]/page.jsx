@@ -346,9 +346,30 @@ export default function PublicPlaybookPage() {
             </div>
           );
 
-          return fanned ? (
-            <div key={si} className="rounded-2xl p-2.5 mb-2" style={{ border: `1px dashed rgba(229,62,48,.3)`, background: "rgba(229,62,48,.035)" }}>{lanes}</div>
-          ) : <div key={si}>{lanes}</div>;
+          /* In a guide the lanes are the routes out of the decision above, so
+             the band says so and takes the decision's colour. */
+          const before = playbook.stages[si - 1];
+          const cameFrom = before?.lanes?.[before.lanes.length - 1]?.rows?.slice(-1)[0]?.slice(-1)[0];
+          const routes = playbook.type === "guide" && fanned;
+          const from = routes && cameFrom?.decision ? cameFrom.title : "";
+
+          if (!fanned) return <div key={si}>{lanes}</div>;
+          return (
+            <div key={si} className="mb-2">
+              {routes && <BranchConnector count={stage.lanes.length} gap={14} pad={10} rail={0} />}
+              <div className="rounded-2xl p-2.5"
+                style={routes
+                  ? { border: "1px dashed rgba(224,169,60,.4)", background: "rgba(224,169,60,.05)" }
+                  : { border: "1px dashed rgba(229,62,48,.3)", background: "rgba(229,62,48,.035)" }}>
+                {routes && (
+                  <p className="text-[10px] font-bold uppercase tracking-wider mb-2 ml-0.5" style={{ color: BRANCH }}>
+                    {stage.lanes.length} routes{from ? ` from ${from}` : ""} — one or the other
+                  </p>
+                )}
+                {lanes}
+              </div>
+            </div>
+          );
         })}
 
         <p className="text-xs mt-10 pt-5" style={{ borderTop: `1px solid ${C.border}`, color: C.faint }}>
