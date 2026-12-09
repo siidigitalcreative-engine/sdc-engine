@@ -76,6 +76,17 @@ function collect(page) {
   return { cards, connectors, sections, pictures };
 }
 
+/* Anything on the page with this id, however deep. */
+function findNode(root, id) {
+  if (!root || !id) return null;
+  if (root.id === id) return root;
+  for (const child of Array.isArray(root.children) ? root.children : []) {
+    const found = findNode(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
 /* Which page to read: the one the address points at, else the busiest. */
 function pickPage(file, nodeId) {
   const pages = (file?.document?.children || []).filter((p) => p.type === "CANVAS");
@@ -141,9 +152,21 @@ export function boardToFlow(file, { nodeId = "", name = "" } = {}) {
   const page = pickPage(file, nodeId);
   if (!page) return { name: name || clean(file?.name) || "Imported board", items: [], pictures: [], warnings: ["That file has no pages."] };
 
-  const { cards, connectors, sections, pictures } = collect(page);
+  /* A board usually holds several flows side by side. Copying the link to a
+     selected section in FigJam brings in that one flow rather than the lot:
+     the cards come from inside it, while the arrows are read from the whole
+     page, since FigJam keeps them beside the section rather than in it. */
+  const chosen = nodeId ? findNode(page, nodeId) : null;
+  const area = chosen && Array.isArray(chosen.children) && chosen.children.length ? chosen : page;
+  const { cards, sections: within, pictures } = collect(area);
+  const { connectors } = collect(page);
+  const sections = within.filter((s) => s.id !== area.id);
   const warnings = [];
-  if (!cards.length) warnings.push("No stickies or shapes were found on that board.");
+  if (!cards.length) {
+    warnings.push(area === page
+      ? "No stickies or shapes were found on that board."
+      : "Nothing was found inside the part of the board that link points at.");
+  }
 
   const edges = connectors.map((c) => ({
     from: c?.connectorStart?.endpointNodeId || "",
@@ -201,9 +224,9 @@ export function boardToFlow(file, { nodeId = "", name = "" } = {}) {
   });
 
   return {
-    /* The board's own name is what the person sees on the link, so it names
-       the playbook; the page's name only stands in when there isn't one. */
-    name: name || clean(file?.name) || clean(page.name) || "Imported board",
+    /* A link to one section names the guide after that section; a link to the
+       whole board names it after the board. */
+    name: name || (area === page ? "" : clean(area.name)) || clean(file?.name) || clean(page.name) || "Imported board",
     items,
     pictures: wanted,
     warnings,
