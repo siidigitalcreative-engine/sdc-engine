@@ -14,9 +14,14 @@ const json = (body, status = 200) => {
   return response;
 };
 
-// Price lists belong to a department, like everything else here.
-const visible = (sheets, scope) =>
-  (scope.filterId ? sheets.filter((s) => (s.department || "sdc") === scope.filterId) : sheets);
+// Tables belong to a department, like everything else here, and to one of the
+// two places that hold them: the Lockers page or the Print Hub.
+const areaOf = (request) =>
+  (new URL(request.url).searchParams.get("area") === "print" ? "print" : "lockers");
+
+const visible = (sheets, scope, area) => sheets
+  .filter((s) => (s.area || "lockers") === area)
+  .filter((s) => (scope.filterId ? (s.department || "sdc") === scope.filterId : true));
 
 export async function GET(request) {
   try {
@@ -26,7 +31,7 @@ export async function GET(request) {
     const scope = await viewerScope(actor, request);
     const { state } = await readPricing();
     return json({
-      sheets: visible(state.sheets, scope),
+      sheets: visible(state.sheets, scope, areaOf(request)),
       scope: { departmentId: scope.departmentId, isAdmin: scope.isAdmin },
     });
   } catch (error) {
@@ -44,10 +49,11 @@ export async function POST(request) {
     const body = await request.json();
     const state = await addSheet({
       ...body.sheet,
+      area: areaOf(request),
       department: scope.isAdmin ? (scope.filterId || scope.departmentId) : scope.departmentId,
       createdBy: actor.id,
     });
-    return json({ sheets: visible(state.sheets, scope) }, 201);
+    return json({ sheets: visible(state.sheets, scope, areaOf(request)) }, 201);
   } catch (error) {
     return json({ error: error.message || "Unable to create that price list." }, 400);
   }
@@ -62,13 +68,13 @@ export async function PATCH(request) {
     const body = await request.json();
     if (body.rowShare) {
       const state = await setRowSharing(body.id, body.rowShare.rowId, body.rowShare.enabled === true, scope);
-      return json({ sheets: visible(state.sheets, scope) });
+      return json({ sheets: visible(state.sheets, scope, areaOf(request)) });
     }
     const patch = { ...(body.patch || {}) };
     if (patch.department !== undefined && !scope.isAdmin) delete patch.department;
 
     const state = await updateSheet(body.id, patch);
-    return json({ sheets: visible(state.sheets, scope) });
+    return json({ sheets: visible(state.sheets, scope, areaOf(request)) });
   } catch (error) {
     return json({ error: error.message || "Unable to save that price list." }, 400);
   }
@@ -82,7 +88,7 @@ export async function DELETE(request) {
     const scope = await viewerScope(actor, request);
     const body = await request.json();
     const state = await removeSheet(body.id);
-    return json({ sheets: visible(state.sheets, scope) });
+    return json({ sheets: visible(state.sheets, scope, areaOf(request)) });
   } catch (error) {
     return json({ error: error.message || "Unable to delete that price list." }, 400);
   }
