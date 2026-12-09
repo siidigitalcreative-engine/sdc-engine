@@ -8,7 +8,9 @@ const formats=['YYYY/MM/DD','YYYY-MM-DD','MM/DD/YYYY','DD/MM/YYYY'];
 const colors=['#64748b','#2563eb','#16805c','#a16207','#be185d','#7c3aed','#b91c1c'];
 const dateLabel=(v,f)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(v||''))return '';const [y,m,d]=v.split('-');return (f||formats[0]).replace('YYYY',y).replace('MM',m).replace('DD',d);};
 export default function TableGrid({data,editing=false,disabled=false,onChange,onUpload,onExportRow,onSendRow,onShareRow,onCopyRow,onPreview}) {
- const rowActions=!editing && Boolean(onExportRow || onSendRow);
+ /* The per-row buttons stay put whether or not the table is being edited:
+    there is no edit mode to leave any more. */
+ const rowActions=Boolean(onExportRow || onSendRow);
  const columns=data.columns||[],rows=data.rows||[];
  const gridRef=useRef(null);
  const [active,setActive]=useState(null);
@@ -68,7 +70,7 @@ export default function TableGrid({data,editing=false,disabled=false,onChange,on
  };
  const removeColumn=id=>{if(!window.confirm('Delete this column and its contents?'))return;onChange(d=>({...d,columns:d.columns.filter(c=>c.id!==id),rows:d.rows.map(r=>{const cells={...r.cells};delete cells[id];return {...r,cells};})}));};
  return <>{editing&&<div className="flex flex-wrap items-center gap-2 mb-2"><button type="button" disabled={disabled} className="tp-ib flex items-center gap-2 rounded-full border px-3 py-2 text-xs" onClick={()=>autoFit(false)} title="Fit all columns to their contents">Auto-fit to contents</button><button type="button" disabled={disabled} className="tp-ib flex items-center gap-2 rounded-full border px-3 py-2 text-xs" onClick={()=>autoFit(true)} title="Fit all columns to their titles only">Auto-fit to titles</button></div>}<div ref={gridRef} className="rounded-2xl overflow-x-auto" style={{border:"1px solid var(--border)",background:"var(--card)",width:"fit-content",maxWidth:"100%"}}>
- <table style={{borderCollapse:"collapse",tableLayout:"fixed",width:columns.reduce((n,c)=>n+c.width,0)+(editing?88:rowActions?180:0),minWidth:0}}>
+ <table style={{borderCollapse:"collapse",tableLayout:"fixed",width:columns.reduce((n,c)=>n+c.width,0)+(editing?88:0)+(rowActions?180:0),minWidth:0}}>
  <colgroup>{editing&&<col style={{width:48}}/>}{columns.map(c=><col key={c.id} style={{width:c.width}}/>)}{editing&&<col style={{width:40}}/>}{rowActions&&<col style={{width:180}}/>}</colgroup>
  <thead><tr>{editing&&<th style={cell}>#</th>}{columns.map(c=><th key={c.id} onDragOver={e=>{if(drag?.kind==='columns')e.preventDefault();}} onDrop={()=>reorder('columns',c.id)} style={{...cell,color:"var(--muted)",textAlign:"left",fontSize:11,padding:editing?4:12}}>
  {editing?<div className="flex items-center gap-1 pr-2"><span draggable={!disabled} onDragStart={e=>{setDrag({kind:'columns',id:c.id});e.dataTransfer.setData('text/plain',c.id);}} onDragEnd={()=>setDrag(null)} className="cursor-grab"><GripVertical size={12}/></span><button disabled={disabled} className="flex items-center gap-1 min-w-0 flex-1 text-left tp-ib py-1" onClick={()=>setActive(c.id)}>{c.type==='date'?<Calendar size={13}/>:c.type==='attachment'?<Paperclip size={13}/>:c.type==='single'?<ChevronDown size={13}/>:<Type size={13}/>}<span className="truncate flex-1">{c.name}</span><ChevronDown size={12}/></button></div>:c.name}
