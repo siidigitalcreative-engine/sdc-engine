@@ -2337,6 +2337,16 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         /* An imported band names every lane "<question> > <answer>", so the
            question is shown once on the band and each lane keeps its answer. */
         const asked = bandRoute(stage.lanes.map((ln) => ln.section?.label || ""));
+        /* Which column above the question sits in, so the connector comes down
+           out of that card rather than down the middle of the page. */
+        const previous = stages[si - 1];
+        const outOf = (() => {
+          if (!routes || !asked || !previous || previous.lanes.length < 2) return null;
+          const k = previous.lanes.findIndex((ln) =>
+            String(ln.steps[ln.steps.length - 1]?.item?.title || "").trim() === asked);
+          if (k < 0) return null;
+          return { index: k, count: previous.lanes.length, gap: 14, pad: flow.type === "guide" ? 0 : 14 };
+        })();
         const slowest = stage.lanes
           .flatMap((ln) => ln.steps.map(({ item }) => schedule[item.id]?.end).filter(Boolean))
           .sort((a, b) => b.getTime() - a.getTime())[0];
@@ -2437,7 +2447,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         return (
           <div key={`st${si}`} className="mb-2">
             {/* the decision's line, dropping into each route */}
-            {routes && <BranchConnector count={stage.lanes.length} gap={14} pad={0} rail={0} />}
+            {routes && <BranchConnector count={stage.lanes.length} gap={14} pad={0} rail={0} from={outOf} />}
             {/* Work running at the same time is boxed. Routes are not: the
                 connector above already says they belong together. */}
             <div className={routes ? undefined : "rounded-2xl p-3.5"}
