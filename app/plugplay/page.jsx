@@ -994,7 +994,7 @@ function PlugPlayPageInner() {
               const ty = (libs[item.dept]?.types || []).find((t) => t.id === item.type);
               const end = sched[item.id]?.end;
               return {
-                no: k === 0 ? n : null,
+                no: k === 0 ? (flow.type === "guide" ? "" : n) : null,
                 title: item.title, desc: descOf(item), tools: toolsOf(item),
                 /* A guide's card is drawn as a reading card: its label, details,
                    pictures and links. The pictures go as addresses; the route
@@ -1892,7 +1892,9 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         <div key={item.id} data-idx={i} className="flex gap-3.5">
           {num ? (
             <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
-              <StepMarker num={num} color={accent} diamond={decision} />
+              {/* A guide is read by following the routes, not by counting, so
+                  the marker keeps the shape and the line but drops the number. */}
+              <StepMarker num="" color={accent} diamond={decision} />
               {!last && <span className="flex-1" style={{ width: 2, background: "var(--grid)", minHeight: 14, marginBottom: -gapBelow }} />}
             </div>
           ) : null}
@@ -2270,9 +2272,11 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
           <div key={`st${si}`} className="mb-2">
             {/* the decision's line, dropping into each route */}
             {routes && <BranchConnector count={stage.lanes.length} gap={14} pad={14} rail={0} />}
+            {/* Work running at the same time is boxed. Routes are not: the
+                connector above already says they belong together. */}
             <div className="rounded-2xl p-3.5"
               style={routes
-                ? { border: "1px dashed rgba(224,169,60,.4)", background: "rgba(224,169,60,.05)" }
+                ? undefined
                 : { border: "1px dashed rgba(229,62,48,.3)", background: "rgba(229,62,48,.035)" }}>
               <p className="flex items-center gap-2.5 text-[11px] font-bold uppercase tracking-wider mb-3 ml-0.5"
                 style={{ color: routes ? "#E0A93C" : "#F0784B" }}>
