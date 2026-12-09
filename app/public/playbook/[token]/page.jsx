@@ -290,9 +290,12 @@ export default function PublicPlaybookPage() {
                       {railThrough}
                       {lane.color && <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: lane.color }} />}
                       <h2 className="text-[13px] font-semibold whitespace-nowrap" style={{ color: lane.color || C.text }}>{lane.label}</h2>
-                      <span className="text-xs whitespace-nowrap" style={{ color: C.muted }}>
-                        {lane.count ? `${lane.count} task${lane.count === 1 ? "" : "s"}` : "No tasks yet"}
-                      </span>
+                      {/* A guide is not counted off. */}
+                      {playbook.type !== "guide" && (
+                        <span className="text-xs whitespace-nowrap" style={{ color: C.muted }}>
+                          {lane.count ? `${lane.count} task${lane.count === 1 ? "" : "s"}` : "No tasks yet"}
+                        </span>
+                      )}
                       <span className="flex-1 min-w-[18px]" style={{ height: 1, background: C.border }} />
                     </div>
                   )}
