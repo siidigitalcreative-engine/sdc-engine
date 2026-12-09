@@ -237,15 +237,32 @@ const clean = (value) => String(value ?? "").trim().replace(/\s+/g, " ").slice(0
 
 /* ---- talking to Figma ---- */
 
+/* Figma says why it refused, and that reason is worth passing on: a token
+   without the right scope and a board nobody shared both read as "no", and
+   they are fixed in different places. */
 const api = async (path, token) => {
   const res = await fetch(`https://api.figma.com/v1/${path}`, {
     headers: { "X-Figma-Token": token },
     cache: "no-store",
   });
-  if (res.status === 403 || res.status === 401) throw new Error("That board is not reachable with the Figma token set here.");
-  if (res.status === 404) throw new Error("No board was found at that link.");
-  if (!res.ok) throw new Error(`Figma answered ${res.status}.`);
-  return res.json();
+  if (res.ok) return res.json();
+
+  let said = "";
+  try {
+    const body = await res.json();
+    said = String(body?.err || body?.message || "").trim().slice(0, 200);
+  } catch { /* some answers carry no body */ }
+
+  const message =
+    res.status === 401 ? `Figma did not accept the token${said ? `: ${said}` : ""}. Check FIGMA_TOKEN was copied whole and has not expired.`
+      : res.status === 403 ? `Figma refused that board${said ? `: ${said}` : ""}. The token's account has to be able to open it, and the token needs the file_content:read scope.`
+        : res.status === 404 ? "No board was found at that link."
+          : res.status === 429 ? "Figma is turning these requests away for a moment. Try again shortly."
+            : `Figma answered ${res.status}${said ? `: ${said}` : ""}.`;
+
+  const error = new Error(message);
+  error.status = res.status;
+  throw error;
 };
 
 export const fetchBoard = (key, token) => api(`files/${encodeURIComponent(key)}`, token);
