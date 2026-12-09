@@ -351,7 +351,9 @@ export default function PublicPlaybookPage() {
           const before = playbook.stages[si - 1];
           const cameFrom = before?.lanes?.[before.lanes.length - 1]?.rows?.slice(-1)[0]?.slice(-1)[0];
           const routes = playbook.type === "guide" && fanned;
-          const from = routes && cameFrom?.decision ? cameFrom.title : "";
+          /* An imported band carries the question it came out of; anything
+             else falls back to the card just above it. */
+          const from = !routes ? "" : (stage.routeFrom || (cameFrom?.decision ? cameFrom.title : ""));
 
           if (!fanned) return <div key={si}>{lanes}</div>;
           return (
