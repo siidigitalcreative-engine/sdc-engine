@@ -31,7 +31,11 @@ function normalizeSheet(sheet) {
       return [c.id,Array.isArray(v)?v.filter(f=>typeof f?.url==="string" && /^\/api\/attachments\/sdc\/tables\/[a-zA-Z0-9._-]+$/.test(f.url) && /^(image|video)\//.test(f.type||"")).map(f=>({url:f.url,type:f.type,name:clean(f.name,200)})):[]];
     }))
   }));
-  return {id:clean(sheet?.id,60)||newId("pr"),name:clean(sheet?.name,120)||"Untitled table",note:clean(sheet?.note,400),columns,rows,
+  /* Which set of tables this one belongs to. The Lockers page and the Print
+     Hub each keep their own, and a table saved before there were two stays
+     where it was made, with Lockers. */
+  const area = sheet?.area === "print" ? "print" : "lockers";
+  return {id:clean(sheet?.id,60)||newId("pr"),name:clean(sheet?.name,120)||"Untitled table",note:clean(sheet?.note,400),columns,rows,area,
     share:{enabled:Boolean(sheet?.share?.enabled),token:clean(sheet?.share?.token,60)||newToken()},department:clean(sheet?.department,60)||"sdc",createdBy:clean(sheet?.createdBy,60),updatedAt:sheet?.updatedAt||new Date().toISOString()};
 }
 
@@ -113,7 +117,7 @@ export async function updateSheet(id, patch) {
   return mutate((sheets) => {
     const found = sheets.find((s) => s.id === target);
     if (!found) throw new Error("That price list no longer exists.");
-    const safePatch = {...patch};
+    const safePatch = {...patch, area: found.area};      // an edit cannot move a table between the two sets
     if (Array.isArray(safePatch.rows)) safePatch.rows = safePatch.rows.map(r => ({...r, share: found.rows.find(old => old.id === r.id)?.share}));
     const merged = normalizeSheet({ ...found, ...safePatch, id: target, updatedAt: new Date().toISOString() });
     return sheets.map((s) => (s.id === target ? merged : s));
