@@ -316,7 +316,7 @@ export default function PublicPlaybookPage() {
                       <div className="tp-fan" style={{ marginBottom: 0 }}>
                         {row.map((step, k) => (
                           <div key={k} className="tp-fan-cell" style={{ display: "flex", gap: 14 }}>
-                            {step.no ? <Marker step={step} trails={!last} /> : null}
+                            {k === 0 ? <Marker step={step} trails={!last} /> : null}
                             <div className="flex-1 min-w-0">
                               {!playbook.hideDates && step.when && !step.guide && (
                                 <p className="text-[11px] font-medium mb-1.5" style={{ color: C.muted }}>
@@ -359,9 +359,11 @@ export default function PublicPlaybookPage() {
           return (
             <div key={si} className="mb-2">
               {routes && <BranchConnector count={stage.lanes.length} gap={14} pad={10} rail={0} />}
+              {/* Routes are not boxed: the connector above already says they
+                  belong together. Work running at the same time still is. */}
               <div className="rounded-2xl p-2.5"
                 style={routes
-                  ? { border: "1px dashed rgba(224,169,60,.4)", background: "rgba(224,169,60,.05)" }
+                  ? undefined
                   : { border: "1px dashed rgba(229,62,48,.3)", background: "rgba(229,62,48,.035)" }}>
                 {routes && (
                   <p className="text-[10px] font-bold uppercase tracking-wider mb-2 ml-0.5" style={{ color: BRANCH }}>
