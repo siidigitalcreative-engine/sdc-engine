@@ -6,7 +6,7 @@ import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } fr
 import {
   Plus, X, Search, Trash2, Pencil, GripVertical, ChevronDown, ChevronRight, ChevronLeft,
   Link2, Clock, Check, AlertCircle, Puzzle, Play, Pause, Square, Archive, RotateCcw,
-  BookOpen, Minus, Settings, Lock, Unlock, Users, Image as ImageIcon, Send } from "lucide-react";
+  BookOpen, Minus, Settings, Lock, Unlock, Users, Image as ImageIcon, Send, Split } from "lucide-react";
 import { bandRoute, laneName, rowsOf, scheduleItems, stagesOf, upcomingHolidays } from "../lib/work-calendar";
 import { normalizeTools, toolIcon, toolNameFrom, withScheme } from "../lib/tool-links";
 import { upload as uploadToBlob } from "@vercel/blob/client";
@@ -573,6 +573,49 @@ function PlugPlayPageInner() {
 
   const insertItem = (item, index, event) =>
     setItems((list) => { const next = [...list]; next.splice(index == null ? next.length : index, 0, item); return next; }, event);
+
+  /* Where the band a card sits in ends, so whatever a split adds lands after
+     the whole band rather than inside the column the card is in. */
+  const stageEndIndex = (list, index) => {
+    const stages = stagesOf({ items: list });
+    const holds = (stage) => stage.lanes.some((lane) =>
+      lane.index === index || lane.steps.some((s) => s.index === index));
+    const stage = stages.find(holds);
+    if (!stage) return index;
+    return stage.lanes.reduce((last, lane) =>
+      Math.max(last, lane.index, ...lane.steps.map((s) => s.index)), index);
+  };
+
+  const blankRoute = (question, name, alongside) => ([
+    {
+      kind: "section", id: newId("sec"), label: `${question} > ${name}`.slice(0, 80),
+      dept: meta?.activeDept || "", ...(alongside ? { alongside: true } : {}),
+    },
+    { ...blankStep(meta?.activeDept), title: name },
+  ]);
+
+  /* A card splits into routes: a band of its own, below the band this card is
+     in, so a route inside a route inside a route keeps working. */
+  const addRoutes = (item) => setItems((list) => {
+    const at = list.findIndex((x) => x.id === item.id);
+    if (at < 0) return list;
+    const question = String(item.title || "").trim() || "This card";
+    const next = list.map((x) => (x.id === item.id ? { ...x, decision: true } : x));
+    next.splice(stageEndIndex(list, at) + 1, 0,
+      ...blankRoute(question, "Route 1", false), ...blankRoute(question, "Route 2", true));
+    return next;
+  }, { verb: "added routes from", subject: item.title, kind: "edit" });
+
+  /* One more column in a band that already has some. */
+  const addRouteLane = (stage) => setItems((list) => {
+    const last = stage.lanes[stage.lanes.length - 1];
+    const end = Math.max(last.index, ...last.steps.map((s) => s.index));
+    const question = bandRoute(stage.lanes.map((ln) => ln.section?.label || ""))
+      || String(last.section?.label || "Route");
+    const next = [...list];
+    next.splice(end + 1, 0, ...blankRoute(question, `Route ${stage.lanes.length + 1}`, true));
+    return next;
+  }, { verb: "added a route", subject: "", kind: "edit" });
 
   const updateStep = (id, data, event) => setItems((list) => list.map((s) => (s.id === id ? { ...s, ...data } : s)), event);
 
@@ -1692,7 +1735,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
   const managesSection = (section) => Boolean(meta?.isAdmin)
     || (meta?.manageable || []).includes(section?.dept || flow.depts?.[0] || "");
 
-  const sectionRow = (item, i, laneCount, shown = "") => {
+  const sectionRow = (item, i, laneCount, shown = "", onAddRoute = null) => {
       const dp = item.dept ? deptById[item.dept] : null;
       let n = 0;
       for (let k = i + 1; k < flow.items.length && flow.items[k].kind !== "section"; k += 1) n += 1;
@@ -1723,9 +1766,13 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
             style={{ color: item.restricted ? "var(--muted)" : (dp?.color || "var(--text)") }}>
             {item.restricted ? "Restricted section" : (shown || item.label)}
           </h3>
-          <span className="text-xs whitespace-nowrap" style={{ color: "var(--muted)" }}>
-            {n ? `${n} ${flow.type === "guide" ? "step" : "task"}${n === 1 ? "" : "s"}` : (flow.type === "guide" ? "Nothing here yet" : "No tasks yet")}
-          </span>
+          {/* A guide is not counted off, so a section says how many cards it
+              holds only when it holds none. */}
+          {(flow.type !== "guide" || !n) && (
+            <span className="text-xs whitespace-nowrap" style={{ color: "var(--muted)" }}>
+              {n ? `${n} task${n === 1 ? "" : "s"}` : (flow.type === "guide" ? "Nothing here yet" : "No tasks yet")}
+            </span>
+          )}
 
           {/* The PIN. Locked, anyone who may see the section can ask to open
               it; open, whoever set it can change it or take it off. */}
@@ -1749,9 +1796,17 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
               <Users size={11} /> Limited
             </span>
           )}
-          {item.alongside && laneCount > 1 && (
+          {item.alongside && laneCount > 1 && !onAddRoute && (
             <span className="rounded-full px-2 py-0.5 text-[10.5px] font-bold whitespace-nowrap"
               style={{ border: "1px solid rgba(229,62,48,.35)", color: "#F0784B", background: "rgba(229,62,48,.08)" }}>alongside</span>
+          )}
+          {/* One more route out of the same question. */}
+          {onAddRoute && (
+            <button onClick={onAddRoute} title="Add another route out of this question"
+              className="tp-ib inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold whitespace-nowrap"
+              style={{ border: "1px solid rgba(224,169,60,.4)", color: "#E0A93C", background: "rgba(224,169,60,.1)" }}>
+              <Plus size={11} /> Route
+            </button>
           )}
           <span className="tp-sec-line flex-1 min-w-[18px]" style={{ height: 1, background: "var(--border)" }} />
 
@@ -1905,6 +1960,10 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                 <Chip color={accent} soft={decision ? "rgba(224,169,60,0.15)" : "var(--col)"}>{decision ? "Decision" : "Step"}</Chip>
                 {dp && <Chip color={dp.color} soft={`${dp.color}1F`}>{dp.name}</Chip>}
                 <span className="ml-auto flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                  {/* Splits this card into routes, however deep in the guide
+                      it already sits. */}
+                  <button onClick={() => addRoutes(item)} title="Split into routes"
+                    className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg" style={{ color: "#E0A93C" }}><Split size={14} /></button>
                   <button onClick={() => setStepModal({ mode: "edit", step: JSON.parse(JSON.stringify(item)) })} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg" style={{ color: "var(--text-2)" }}><Pencil size={14} /></button>
                   <button onClick={() => askRemove(item)} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg" style={{ color: "#E5536E" }}><Trash2 size={14} /></button>
                 </span>
@@ -2184,9 +2243,15 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
           .flatMap((ln) => ln.steps.map(({ item }) => schedule[item.id]?.start).filter(Boolean))
           .sort((a, b) => a.getTime() - b.getTime())[0];
 
+        /* The band scrolls sideways, which would clip a heading floating above
+           a column, so the row keeps room for one at the top and takes the
+           same amount back off its margin. */
         const lanes = (
           <div className={fanned ? "tp-stage" : undefined} style={fanned
-            ? { display: "flex", gap: 14, alignItems: "flex-start", overflowX: "auto" }
+            ? {
+              display: "flex", gap: 14, alignItems: "flex-start", overflowX: "auto",
+              ...(routes ? { paddingTop: 48, marginTop: -48 } : {}),
+            }
             : undefined}>
             {stage.lanes.map((lane) => {
               /* Three ways a section's cards are not drawn: this person folded
@@ -2207,7 +2272,16 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
               ) : null;
               return (
               <div key={lane.section?.id || `lane${lane.index}`} className={fanned ? "tp-stage-lane" : undefined}
-                style={fanned ? { flex: "1 1 0", minWidth: 300 } : undefined}>
+                style={fanned ? { flex: "1 1 0", minWidth: 300, position: "relative" } : undefined}>
+                {/* A route's heading would cut the connector, so it waits above
+                    the column until the column is pointed at, and brings its
+                    controls with it. */}
+                {routes && lane.section && (
+                  <div className="tp-lanehead rounded-xl px-2" style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
+                    {sectionRow(lane.section, lane.index, stage.lanes.length,
+                      laneName(lane.section.label, asked), () => addRouteLane(stage))}
+                  </div>
+                )}
                 <div style={{ position: "relative" }}>
                   {railThrough}
                   {lane.section && !routes && sectionRow(lane.section, lane.index, stage.lanes.length, laneName(lane.section.label, asked))}
