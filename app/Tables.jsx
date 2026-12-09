@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { upload as uploadToBlob } from "@vercel/blob/client";
 import TableGrid from "./TableGrid";
 import {
-  Plus, Trash2, Globe2, Copy, ExternalLink, Send, Image as ImageIcon, Pencil, Check,
+  Plus, Trash2, Globe2, Copy, ExternalLink, Send, Image as ImageIcon,
   PanelLeftClose, PanelLeftOpen,
 } from "lucide-react";
 import { useLarkSend } from "./LarkSend";
@@ -21,25 +21,21 @@ export default function Tables({ deptView }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
 
-  /* Editing is a mode, not a running save. Changes go into a draft held here
-     and reach the server once, when Save is pressed, which is why the table
-     no longer fights a save that is still in flight. */
-  const [editing, setEditing] = useState(false);
+  /* There is no edit mode. The table on screen is the working copy, and a
+     change is written a moment after it is made. Everything a write needs is
+     kept in refs as well, so a timer or a page being left behind can still
+     send the latest state rather than whatever a stale closure held. */
   const [draft, setDraft] = useState(null);
-  useEffect(() => { editingRef.current = editing; }, [editing]);
-
-  const startEdit = (current) => {
-    setDraft({
-      name: current.name,
-      note: current.note || "",
-      columns: current.columns,
-      rows: current.rows,
-    });
-    setEditing(true);
-  };
+  const [saveState, setSaveState] = useState("");      // "", "waiting", "saving", "saved", "retry"
   const writeSeq = useRef(0);
   const busyRef = useRef(false);
-  const editingRef = useRef(false);
+  const unsaved = useRef(false);
+  const draftRef = useRef(null);
+  const sheetIdRef = useRef("");
+  const saveTimer = useRef(null);
+  const saveRef = useRef(null);
+  useEffect(() => { draftRef.current = draft; }, [draft]);
+  useEffect(() => { sheetIdRef.current = currentId; }, [currentId]);
 
   /* The list of tables can be folded away to give a wide table the whole
      width. Remembered on this browser, so it stays as it was left. */
@@ -52,9 +48,16 @@ export default function Tables({ deptView }) {
     return !open;
   });
 
-  /* Switching department mid-edit would leave a draft belonging to a table
-     that is no longer on screen, so the edit is dropped with it. */
-  useEffect(() => { setEditing(false); setDraft(null); }, [deptView]);
+  /* With nothing of ours waiting to go, whatever the server last said is what
+     the table shows: this is how another person's change arrives. While a
+     change of ours is unsaved it is left alone, so nothing types over you. */
+  useEffect(() => {
+    if (unsaved.current) return;
+    const current = sheets.find((s) => s.id === currentId) || null;
+    setDraft(current
+      ? { name: current.name, note: current.note || "", columns: current.columns, rows: current.rows }
+      : null);
+  }, [sheets, currentId]);
 
   const url = useCallback(
     () => `/api/pricing${deptView && deptView !== "all" ? `?department=${encodeURIComponent(deptView)}` : ""}`,
@@ -83,7 +86,7 @@ export default function Tables({ deptView }) {
   useEffect(() => {
     const tick = () => {
       if (document.visibilityState !== "visible") return;
-      if (busyRef.current || editingRef.current) return;      // never overwrite a draft
+      if (busyRef.current || unsaved.current) return;         // never type over unsaved work
       load();
     };
     const timer = setInterval(tick, 10000);
@@ -121,34 +124,76 @@ export default function Tables({ deptView }) {
   const uid = () => crypto.randomUUID();
   /* Matching the first row, as in the table itself: the shape of the table
      survives adding to it, and any row can still be dragged taller. */
-  const addRow = () => setDraft(d=>({...d,rows:[...d.rows,{id:uid(),height:d.rows[0]?.height||42,cells:Object.fromEntries(d.columns.map(c=>[c.id,c.type==="attachment"?[]:c.defaultValue||""]))}]}));
+  const addRow = () => edit(d=>({...d,rows:[...d.rows,{id:uid(),height:d.rows[0]?.height||42,cells:Object.fromEntries(d.columns.map(c=>[c.id,c.type==="attachment"?[]:c.defaultValue||""]))}]}));
   const uploadCell = async (rid,cid,files) => {
     setUploading(true); setError("");
     try {
       for(const file of files) {
         if(!/^(image|video)\//.test(file.type)) throw new Error("Choose an image or video.");
         const blob=await uploadToBlob(`sdc/tables/${uid()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,"_")}`,file,{access:"private",handleUploadUrl:"/api/upload-token",contentType:file.type,multipart:true});
-        setDraft(d=>({...d,rows:d.rows.map(r=>r.id===rid?{...r,cells:{...r.cells,[cid]:[...(Array.isArray(r.cells[cid])?r.cells[cid]:[]),{url:`/api/attachments/${blob.pathname}`,type:file.type,name:file.name}]}}:r)}));
+        edit(d=>({...d,rows:d.rows.map(r=>r.id===rid?{...r,cells:{...r.cells,[cid]:[...(Array.isArray(r.cells[cid])?r.cells[cid]:[]),{url:`/api/attachments/${blob.pathname}`,type:file.type,name:file.name}]}}:r)}));
       }
     } catch(e){setError(e.message);} finally{setUploading(false);}
   };
 
-  // One write, with everything in it.
-  const saveEdits = async () => {
-    if (!sheet || !draft) return;
+  /* One write with the whole table in it, sent a breath after the last
+     keystroke rather than on a button. A change made while the write is in
+     flight marks the table unsaved again, so it is never the last word. */
+  const saveNow = async () => {
+    clearTimeout(saveTimer.current);
+    const d = draftRef.current;
+    const id = sheetIdRef.current;
+    if (!d || !id || !unsaved.current) return;
+    unsaved.current = false;
+    setSaveState("saving");
     const body = await send("PATCH", {
-      id: sheet.id,
-      patch: { name: draft.name.trim() || sheet.name, note: draft.note, columns: draft.columns, rows: draft.rows },
+      id,
+      patch: { name: d.name.trim() || "Untitled table", note: d.note, columns: d.columns, rows: d.rows },
     });
-    if (body) { setEditing(false); setDraft(null); setNote("Saved."); setTimeout(() => setNote(""), 1600); }
+    if (body) {
+      setSaveState("saved");
+      setTimeout(() => setSaveState((state) => (state === "saved" ? "" : state)), 2000);
+    } else {
+      /* The write failed, so what is on screen is still the newer copy: keep
+         it, say so, and try again shortly without needing another keystroke. */
+      unsaved.current = true;
+      setSaveState("retry");
+      clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => saveRef.current?.(), 5000);
+    }
+  };
+  useEffect(() => { saveRef.current = saveNow; });
+
+  /* Every change to the table goes through here: it updates what is on screen,
+     marks the table unsaved, and restarts the short wait before the write. */
+  const edit = (updater) => {
+    unsaved.current = true;
+    setSaveState("waiting");
+    setDraft((d) => (typeof updater === "function" ? updater(d) : updater));
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => saveRef.current?.(), 700);
   };
 
-  const cancelEdits = async () => {
-    setEditing(false);
-    setDraft(null);
-    setError("");
-    await load();
+  /* Moving to another table, another department or away from the page writes
+     what is waiting instead of dropping it. */
+  const pickSheet = async (id) => {
+    if (id === currentId) return;
+    await saveNow();              // the one being left is written before it goes
+    setCurrentId(id);
   };
+  useEffect(() => () => { clearTimeout(saveTimer.current); saveRef.current?.(); }, [deptView]);
+  useEffect(() => {
+    const warn = (e) => { if (unsaved.current) { e.preventDefault(); e.returnValue = ""; } };
+    /* A phone does not always get to run beforeunload, but it does get this
+       when the tab goes to the background. */
+    const leaving = () => { if (document.visibilityState === "hidden") saveRef.current?.(); };
+    window.addEventListener("beforeunload", warn);
+    document.addEventListener("visibilitychange", leaving);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("visibilitychange", leaving);
+    };
+  }, []);
 
   const newSheet = async () => {
     const body = await send("POST", { sheet: { name: "Untitled table", columns: [{id:uid(),name:"Column 1",type:"text",width:180}], rows: [] } });
@@ -158,11 +203,13 @@ export default function Tables({ deptView }) {
   /* The whole table as one picture, saved or sent to a Lark group. */
   const exportPayload = (row = null) => ({
     rowOnly: Boolean(row),
+    /* What is on screen, not what was last written: a picture taken a second
+       after a change should hold that change. */
     sheet: {
-      name: sheet?.name || "Price list",
-      note: sheet?.note || "",
-      columns: sheet?.columns || [],
-      rows: row ? [row] : sheet?.rows || [],
+      name: draftRef.current?.name || sheet?.name || "Price list",
+      note: draftRef.current?.note || sheet?.note || "",
+      columns: draftRef.current?.columns || sheet?.columns || [],
+      rows: row ? [row] : draftRef.current?.rows || sheet?.rows || [],
     },
     stamp: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
     // only when sharing is on, so the link always leads somewhere
@@ -213,7 +260,7 @@ export default function Tables({ deptView }) {
   };
 
   const exportPng = async (row = null) => {
-    if (!sheet?.rows?.length) { setError("Nothing priced yet to export."); return; }
+    if (!draftRef.current?.rows?.length) { setError("Nothing in this table yet to export."); return; }
     setBusy(true);
     setError("");
     try {
@@ -225,7 +272,7 @@ export default function Tables({ deptView }) {
       const link = document.createElement("a");
       const url = URL.createObjectURL(await res.blob());
       link.href = url;
-      link.download = `${(sheet.name || "pricing").replace(/[^a-zA-Z0-9 ._-]+/g, "-").trim()}${row ? `-row-${sheet.rows.findIndex(r => r.id === row.id) + 1}` : ""}.png`;
+      link.download = `${(draftRef.current?.name || sheet?.name || "table").replace(/[^a-zA-Z0-9 ._-]+/g, "-").trim()}${row ? `-row-${(draftRef.current?.rows || []).findIndex(r => r.id === row.id) + 1}` : ""}.png`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -246,7 +293,7 @@ export default function Tables({ deptView }) {
     try { await navigator.clipboard.writeText(link); setNote("Record link copied."); } catch { setError(link); }
   };
   const sendToLark = async (row = null) => {
-    if (!sheet?.rows?.length) { setError("Nothing priced yet to send."); return; }
+    if (!draftRef.current?.rows?.length) { setError("Nothing in this table yet to send."); return; }
     setBusy(true); setError("");
     try {
     if (row && !row.share?.enabled) {
@@ -294,7 +341,7 @@ export default function Tables({ deptView }) {
           {listOpen && <aside className="w-full lg:w-60 shrink-0">
             <div className="flex items-center gap-2 mb-2">
               <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--muted)" }}>Tables</span>
-              <button onClick={newSheet} disabled={busy || uploading || editing}
+              <button onClick={newSheet} disabled={busy || uploading}
                 className="ml-auto rounded-full px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
                 style={{ background: ACCENT, color: "var(--on-accent)" }}>
                 <Plus size={13} /> New
@@ -305,7 +352,7 @@ export default function Tables({ deptView }) {
               {sheets.map((s) => {
                 const on = s.id === currentId;
                 return (
-                  <button key={s.id} disabled={editing || busy} onClick={() => setCurrentId(s.id)}
+                  <button key={s.id} disabled={busy} onClick={() => pickSheet(s.id)}
                     className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-left"
                     style={{ background: on ? "var(--col)" : "transparent", border: `1px solid ${on ? "var(--border)" : "transparent"}` }}>
                     <span className="min-w-0 flex-1">
@@ -338,63 +385,45 @@ export default function Tables({ deptView }) {
                 <div className="flex items-center gap-2 mb-3 flex-wrap">
                   {listToggle("")}
                   <div className="mr-auto min-w-0">
-                    {editing ? (
-                      <>
-                        <input value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
-                          className="bg-transparent outline-none text-lg font-semibold w-full"
-                          style={{ color: "var(--text)" }} />
-                        <input value={draft.note} onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
-                          placeholder="Note shown on the shared page"
-                          className="bg-transparent outline-none text-xs w-full"
-                          style={{ color: "var(--muted)" }} />
-                      </>
-                    ) : (
-                      <>
-                        <h2 className="text-lg font-semibold truncate" style={{ color: "var(--text)" }}>{sheet.name}</h2>
-                        <p className="text-xs truncate" style={{ color: "var(--muted)" }}>
-                          {sheet.note || "No note on the shared page"}
-                        </p>
-                      </>
-                    )}
+                    <input value={draft?.name ?? ""} onChange={(e) => edit((d) => ({ ...d, name: e.target.value }))}
+                      aria-label="Table name"
+                      className="bg-transparent outline-none text-lg font-semibold w-full"
+                      style={{ color: "var(--text)" }} />
+                    <input value={draft?.note ?? ""} onChange={(e) => edit((d) => ({ ...d, note: e.target.value }))}
+                      aria-label="Note shown on the shared page"
+                      placeholder="Note shown on the shared page"
+                      className="bg-transparent outline-none text-xs w-full"
+                      style={{ color: "var(--muted)" }} />
                   </div>
 
-                  {editing ? (
-                    <>
-                      <button onClick={addRow}
-                        className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5"
-                        style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
-                        <Plus size={14} /> Add row
-                      </button>
-                      <button onClick={cancelEdits} disabled={busy || uploading}
-                        className="tp-ib rounded-full px-3 py-2 text-sm font-medium"
-                        style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
-                        Cancel
-                      </button>
-                      <button onClick={saveEdits} disabled={busy || uploading}
-                        className="rounded-full px-4 py-2 text-sm font-semibold inline-flex items-center gap-1.5 shadow-md"
-                        style={{ background: ACCENT, color: "var(--on-accent)" }}>
-                        <Check size={14} /> {busy ? "Saving…" : "Save changes"}
-                      </button>
-                    </>
-                  ) : (
-                    <button onClick={() => startEdit(sheet)}
-                      className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5"
-                      style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
-                      <Pencil size={14} /> Edit
-                    </button>
-                  )}
-                  <button onClick={()=>exportPng()} disabled={busy || uploading || editing}
+                  {/* What the table is doing with your changes, in place of a
+                      Save button that no longer exists. */}
+                  <span className="text-xs shrink-0" aria-live="polite"
+                    style={{ color: saveState === "retry" ? "#E5536E" : "var(--muted)" }}>
+                    {saveState === "waiting" ? "Saving…"
+                      : saveState === "saving" ? "Saving…"
+                        : saveState === "saved" ? "Saved"
+                          : saveState === "retry" ? "Not saved yet, still trying"
+                            : uploading ? "Uploading…" : ""}
+                  </span>
+
+                  <button onClick={addRow}
+                    className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5"
+                    style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
+                    <Plus size={14} /> Add row
+                  </button>
+                  <button onClick={()=>exportPng()} disabled={busy || uploading}
                     className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5"
                     style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
                     <ImageIcon size={14} /> Export PNG
                   </button>
-                  <button onClick={()=>sendToLark()} disabled={busy || uploading || editing}
+                  <button onClick={()=>sendToLark()} disabled={busy || uploading}
                     className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5"
                     style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
                     <Send size={14} /> Send to Lark
                   </button>
                   <button onClick={() => send("PATCH", { id: sheet.id, patch: { share: { ...sheet.share, enabled: !sheet.share?.enabled } } })}
-                    disabled={busy || uploading || editing}
+                    disabled={busy || uploading}
                     className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5"
                     style={sheet.share?.enabled
                       ? { background: "#DEF1E7", color: "#2E8B63", border: "1px solid transparent" }
@@ -409,17 +438,15 @@ export default function Tables({ deptView }) {
                         className="tp-ib rounded-full p-2" style={{ color: "var(--muted)" }}><ExternalLink size={14} /></a>
                     </>
                   )}
-                  <button onClick={() => send("DELETE", { id: sheet.id })} disabled={busy || uploading || editing} title="Delete this table"
+                  <button onClick={() => send("DELETE", { id: sheet.id })} disabled={busy || uploading} title="Delete this table"
                     className="tp-ib rounded-full p-2" style={{ color: "#E5536E" }}><Trash2 size={14} /></button>
                 </div>
 
                 {error && <p className="text-xs mb-2" style={{ color: "#E5536E" }}>{error}</p>}
                 {note && <p className="text-xs mb-2" style={{ color: "#3FA37A" }}>{note}</p>}
 
-                <TableGrid data={editing ? draft : sheet} editing={editing} disabled={busy || uploading} onChange={setDraft} onUpload={uploadCell} onExportRow={exportPng} onSendRow={sendToLark} onShareRow={toggleRowShare} onCopyRow={copyRowLink} />
-                {editing && <div className="flex gap-3 mt-3 text-xs" style={{color:"var(--text-2)"}}>
-                  <span>{uploading?"Uploading…":"Changes are saved when you press Save changes."}</span>
-                </div>}
+                {draft && <TableGrid data={draft} editing onChange={edit} onUpload={uploadCell}
+                  onExportRow={exportPng} onSendRow={sendToLark} onShareRow={toggleRowShare} onCopyRow={copyRowLink} />}
 
               </>
             )}
