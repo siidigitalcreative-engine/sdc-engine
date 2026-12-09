@@ -1888,17 +1888,11 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
       const decision = !!item.decision;
       const accent = decision ? "#E0A93C" : "#F0784B";
       const pics = item.images || [];
+      /* A guide is read by following the routes, not by counting down a list,
+         so its cards carry no numbered marker and no rail beside them: the
+         connectors already say what follows what. */
       return (
         <div key={item.id} data-idx={i} className="flex gap-3.5">
-          {num ? (
-            <div className="shrink-0 flex flex-col items-center" style={{ width: 30 }}>
-              {/* A guide is read by following the routes, not by counting, so
-                  the marker keeps the shape and the line but drops the number. */}
-              <StepMarker num="" color={accent} diamond={decision} />
-              {!last && <span className="flex-1" style={{ width: 2, background: "var(--grid)", minHeight: 14, marginBottom: -gapBelow }} />}
-            </div>
-          ) : null}
-
           <div className="flex-1 min-w-0 pb-0.5">
             <div draggable
               onDragStart={(e) => { if (e.target.closest("input,select,textarea,a,button,[data-detail]")) { e.preventDefault(); return; } setDrag({ kind: "item", id: item.id }); }}
@@ -2177,15 +2171,12 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
       {stages.map((stage, si) => {
         const fanned = stage.lanes.length > 1;
         /* In a guide, lanes are the routes out of a decision rather than work
-           running at the same time: the card just above says which decision,
-           and nothing here is scheduled. */
-        const previous = stages[si - 1];
-        const cameFrom = previous?.lanes?.[previous.lanes.length - 1]?.steps?.slice(-1)[0]?.item;
+           running at the same time: the connector above says which decision,
+           and nothing here is scheduled or boxed. */
         const routes = flow.type === "guide" && fanned;
         /* An imported band names every lane "<question> > <answer>", so the
            question is shown once on the band and each lane keeps its answer. */
         const asked = bandRoute(stage.lanes.map((ln) => ln.section?.label || ""));
-        const routeFrom = !routes ? "" : asked || (cameFrom?.decision ? cameFrom.title : "");
         const slowest = stage.lanes
           .flatMap((ln) => ln.steps.map(({ item }) => schedule[item.id]?.end).filter(Boolean))
           .sort((a, b) => b.getTime() - a.getTime())[0];
@@ -2208,7 +2199,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                  than restarting at every heading. */
               const numbersAbove = flow.items.slice(0, lane.index).some((x) => x.kind === "step");
               const numbersBelow = flow.items.slice(lane.index).some((x) => x.kind === "step");
-              const carries = !fanned && numbersAbove && numbersBelow;
+              const carries = flow.type !== "guide" && !fanned && numbersAbove && numbersBelow;
               const railThrough = carries ? (
                 <span aria-hidden="true" style={{
                   position: "absolute", left: 14, top: 0, bottom: 0, width: 2, background: "var(--grid)",
@@ -2219,7 +2210,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                 style={fanned ? { flex: "1 1 0", minWidth: 300 } : undefined}>
                 <div style={{ position: "relative" }}>
                   {railThrough}
-                  {lane.section && sectionRow(lane.section, lane.index, stage.lanes.length, laneName(lane.section.label, asked))}
+                  {lane.section && !routes && sectionRow(lane.section, lane.index, stage.lanes.length, laneName(lane.section.label, asked))}
                 </div>
                 {away ? (
                   <div style={{ position: "relative" }}>
@@ -2235,7 +2226,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                   const nextRow = allRows[ri + 1] || [];
                   const branches = flow.type === "guide" && row.length === 1 && !!row[0].item.decision && nextRow.length > 1;
                   const line = (
-                    <div className="tp-fan">
+                    <div className={flow.type === "guide" ? "tp-fan tp-norail" : "tp-fan"}>
                       {row.map(({ item, index }) => (
                         <Fragment key={item.id}>
                           <div className="tp-fan-cell">{stepRow(item, index, branches ? BRANCH_H : ROW_GAP)}</div>
@@ -2247,7 +2238,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                   return (
                     <Fragment key={row[0].item.id}>
                       {line}
-                      {branches && <BranchConnector count={nextRow.length} />}
+                      {branches && <BranchConnector count={nextRow.length} rail={0} />}
                       {/* The decision connector already occupies the full
                           gap to its branch cards. Do not add the normal 18px
                           row spacer after it; keep the drop target expandable
@@ -2271,24 +2262,24 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         return (
           <div key={`st${si}`} className="mb-2">
             {/* the decision's line, dropping into each route */}
-            {routes && <BranchConnector count={stage.lanes.length} gap={14} pad={14} rail={0} />}
+            {routes && <BranchConnector count={stage.lanes.length} gap={14} pad={0} rail={0} />}
             {/* Work running at the same time is boxed. Routes are not: the
                 connector above already says they belong together. */}
-            <div className="rounded-2xl p-3.5"
+            <div className={routes ? undefined : "rounded-2xl p-3.5"}
               style={routes
                 ? undefined
                 : { border: "1px dashed rgba(229,62,48,.3)", background: "rgba(229,62,48,.035)" }}>
-              <p className="flex items-center gap-2.5 text-[11px] font-bold uppercase tracking-wider mb-3 ml-0.5"
-                style={{ color: routes ? "#E0A93C" : "#F0784B" }}>
-                {routes
-                  ? `${stage.lanes.length} routes${routeFrom ? ` from ${routeFrom}` : ""} — one or the other`
-                  : `${stage.lanes.length} at the same time`}
-                {!routes && startsAt && (
-                  <span className="font-medium normal-case tracking-normal text-[11.5px]" style={{ color: "var(--muted)" }}>
-                    — all start {fmtDay(startsAt)}, {fmtTime(startsAt)}
-                  </span>
-                )}
-              </p>
+              {!routes && (
+                <p className="flex items-center gap-2.5 text-[11px] font-bold uppercase tracking-wider mb-3 ml-0.5"
+                  style={{ color: "#F0784B" }}>
+                  {`${stage.lanes.length} at the same time`}
+                  {startsAt && (
+                    <span className="font-medium normal-case tracking-normal text-[11.5px]" style={{ color: "var(--muted)" }}>
+                      — all start {fmtDay(startsAt)}, {fmtTime(startsAt)}
+                    </span>
+                  )}
+                </p>
+              )}
               {lanes}
             </div>
             {!routes && slowest && (
