@@ -7,7 +7,7 @@ import {
   Plus, X, Search, Trash2, Pencil, GripVertical, ChevronDown, ChevronRight, ChevronLeft,
   Link2, Clock, Check, AlertCircle, Puzzle, Play, Pause, Square, Archive, RotateCcw,
   BookOpen, Minus, Settings, Lock, Unlock, Users, Image as ImageIcon, Send } from "lucide-react";
-import { rowsOf, scheduleItems, stagesOf, upcomingHolidays } from "../lib/work-calendar";
+import { bandRoute, laneName, rowsOf, scheduleItems, stagesOf, upcomingHolidays } from "../lib/work-calendar";
 import { normalizeTools, toolIcon, toolNameFrom, withScheme } from "../lib/tool-links";
 import { upload as uploadToBlob } from "@vercel/blob/client";
 import { useLarkSend } from "../LarkSend";
@@ -963,13 +963,18 @@ function PlugPlayPageInner() {
         hideDates: !!flow.hideDates,
         stages: (() => {
           let n = 0;   // numbered through the playbook, the same way the board does
-          return stagesOf(flow).map((stage) => ({
+          return stagesOf(flow).map((stage) => {
+          /* The question an imported band came out of travels with the stage,
+             so the picture names it the same way the board does. */
+          const asked = bandRoute(stage.lanes.map((ln) => ln.section?.label || ""));
+          return {
+          routeFrom: asked,
           lanes: stage.lanes.map((lane) => {
           const sec = lane.section;
           const away = mode !== "screen" || !sec ? ""
             : sec.restricted ? "restricted" : sec.locked ? "locked" : collapsed[sec.id] ? "folded" : "";
           return {
-            label: sec?.label || "",
+            label: laneName(sec?.label || "", asked),
             color: sec?.dept ? (deptById[sec.dept]?.color || "") : "",
             alongside: !!sec?.alongside,
             // Drawn as one closed strip instead of its cards.
@@ -1014,7 +1019,8 @@ function PlugPlayPageInner() {
             }); }),
           };
           }),
-          }));
+          };
+          });
         })(),
       },
       stamp: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
@@ -1686,7 +1692,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
   const managesSection = (section) => Boolean(meta?.isAdmin)
     || (meta?.manageable || []).includes(section?.dept || flow.depts?.[0] || "");
 
-  const sectionRow = (item, i, laneCount) => {
+  const sectionRow = (item, i, laneCount, shown = "") => {
       const dp = item.dept ? deptById[item.dept] : null;
       let n = 0;
       for (let k = i + 1; k < flow.items.length && flow.items[k].kind !== "section"; k += 1) n += 1;
@@ -1711,9 +1717,11 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
           </button>
 
           {dp && <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: dp.color }} />}
-          <h3 className="text-[13px] font-semibold whitespace-nowrap"
+          {/* Long enough to be cut rather than run over the lane beside it. */}
+          <h3 className="text-[13px] font-semibold whitespace-nowrap overflow-hidden text-ellipsis min-w-0"
+            title={item.restricted ? "" : item.label}
             style={{ color: item.restricted ? "var(--muted)" : (dp?.color || "var(--text)") }}>
-            {item.restricted ? "Restricted section" : item.label}
+            {item.restricted ? "Restricted section" : (shown || item.label)}
           </h3>
           <span className="text-xs whitespace-nowrap" style={{ color: "var(--muted)" }}>
             {n ? `${n} ${flow.type === "guide" ? "step" : "task"}${n === 1 ? "" : "s"}` : (flow.type === "guide" ? "Nothing here yet" : "No tasks yet")}
@@ -2172,11 +2180,10 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         const previous = stages[si - 1];
         const cameFrom = previous?.lanes?.[previous.lanes.length - 1]?.steps?.slice(-1)[0]?.item;
         const routes = flow.type === "guide" && fanned;
-        const routeFrom = routes && cameFrom?.decision ? cameFrom.title : "";
-        /* A route that splits again puts its answers in this same band, named
-           "No > Return it". Those are not alternatives to the route they came
-           out of, so the band does not claim they are. */
-        const nested = routes && stage.lanes.some((ln) => (ln.section?.label || "").includes(" > "));
+        /* An imported band names every lane "<question> > <answer>", so the
+           question is shown once on the band and each lane keeps its answer. */
+        const asked = bandRoute(stage.lanes.map((ln) => ln.section?.label || ""));
+        const routeFrom = !routes ? "" : asked || (cameFrom?.decision ? cameFrom.title : "");
         const slowest = stage.lanes
           .flatMap((ln) => ln.steps.map(({ item }) => schedule[item.id]?.end).filter(Boolean))
           .sort((a, b) => b.getTime() - a.getTime())[0];
@@ -2210,7 +2217,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                 style={fanned ? { flex: "1 1 0", minWidth: 300 } : undefined}>
                 <div style={{ position: "relative" }}>
                   {railThrough}
-                  {lane.section && sectionRow(lane.section, lane.index, stage.lanes.length)}
+                  {lane.section && sectionRow(lane.section, lane.index, stage.lanes.length, laneName(lane.section.label, asked))}
                 </div>
                 {away ? (
                   <div style={{ position: "relative" }}>
@@ -2270,7 +2277,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
               <p className="flex items-center gap-2.5 text-[11px] font-bold uppercase tracking-wider mb-3 ml-0.5"
                 style={{ color: routes ? "#E0A93C" : "#F0784B" }}>
                 {routes
-                  ? `${stage.lanes.length} routes${routeFrom ? ` from ${routeFrom}` : ""} — ${nested ? "follow the one that applies" : "one or the other"}`
+                  ? `${stage.lanes.length} routes${routeFrom ? ` from ${routeFrom}` : ""} — one or the other`
                   : `${stage.lanes.length} at the same time`}
                 {!routes && startsAt && (
                   <span className="font-medium normal-case tracking-normal text-[11.5px]" style={{ color: "var(--muted)" }}>
