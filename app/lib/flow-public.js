@@ -147,7 +147,7 @@ export async function getPublicPlaybook(token, view) {
     type: flow.type || "playbook",
     desc: flow.desc || "",
     // The products this playbook covers, when it covers any.
-    skus: flow.tracksSkus ? (flow.skus || []).map((x) => ({ sku: x.sku, name: x.name || "" })) : [],
+    skus: flow.tracksSkus ? (flow.skus || []).map((x) => ({ sku: x.sku, name: x.name || "", desc: x.desc || "" })) : [],
     depts: (flow.depts || []).map((d) => deptById[d]).filter(Boolean).map((d) => ({ name: d.name, color: d.color })),
     state: !flow.startedAt ? "not started" : flow.pausedAt ? "on hold" : "running",
     hideDates: !!flow.hideDates,
