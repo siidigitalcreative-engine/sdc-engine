@@ -13,7 +13,7 @@ const ACCENT = "linear-gradient(135deg,#FFAA62 0%,#E53E30 100%)";
 /* The tables, as a piece of the Lockers page rather than a page of their own:
    the heading and the department picker belong to that page, and the
    department it is set to arrives here as a prop. */
-export default function Tables({ deptView }) {
+export default function Tables({ deptView, area = "lockers" }) {
   const { openLarkSend, larkPicker } = useLarkSend();
   const [sheets, setSheets] = useState([]);
   const [currentId, setCurrentId] = useState("");
@@ -59,9 +59,11 @@ export default function Tables({ deptView }) {
       : null);
   }, [sheets, currentId]);
 
+  /* The Lockers page and the Print Hub each keep their own set of tables, so
+     which set this is goes with every read and write. */
   const url = useCallback(
-    () => `/api/pricing${deptView && deptView !== "all" ? `?department=${encodeURIComponent(deptView)}` : ""}`,
-    [deptView]
+    () => `/api/pricing?area=${encodeURIComponent(area)}${deptView && deptView !== "all" ? `&department=${encodeURIComponent(deptView)}` : ""}`,
+    [deptView, area]
   );
 
   const load = useCallback(async () => {
