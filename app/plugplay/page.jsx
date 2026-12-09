@@ -1715,7 +1715,9 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
             style={{ color: item.restricted ? "var(--muted)" : (dp?.color || "var(--text)") }}>
             {item.restricted ? "Restricted section" : item.label}
           </h3>
-          <span className="text-xs whitespace-nowrap" style={{ color: "var(--muted)" }}>{n ? `${n} task${n === 1 ? "" : "s"}` : "No tasks yet"}</span>
+          <span className="text-xs whitespace-nowrap" style={{ color: "var(--muted)" }}>
+            {n ? `${n} ${flow.type === "guide" ? "step" : "task"}${n === 1 ? "" : "s"}` : (flow.type === "guide" ? "Nothing here yet" : "No tasks yet")}
+          </span>
 
           {/* The PIN. Locked, anyone who may see the section can ask to open
               it; open, whoever set it can change it or take it off. */}
@@ -2164,6 +2166,17 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
 
       {stages.map((stage, si) => {
         const fanned = stage.lanes.length > 1;
+        /* In a guide, lanes are the routes out of a decision rather than work
+           running at the same time: the card just above says which decision,
+           and nothing here is scheduled. */
+        const previous = stages[si - 1];
+        const cameFrom = previous?.lanes?.[previous.lanes.length - 1]?.steps?.slice(-1)[0]?.item;
+        const routes = flow.type === "guide" && fanned;
+        const routeFrom = routes && cameFrom?.decision ? cameFrom.title : "";
+        /* A route that splits again puts its answers in this same band, named
+           "No > Return it". Those are not alternatives to the route they came
+           out of, so the band does not claim they are. */
+        const nested = routes && stage.lanes.some((ln) => (ln.section?.label || "").includes(" > "));
         const slowest = stage.lanes
           .flatMap((ln) => ln.steps.map(({ item }) => schedule[item.id]?.end).filter(Boolean))
           .sort((a, b) => b.getTime() - a.getTime())[0];
@@ -2244,14 +2257,22 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         if (!fanned) return <Fragment key={`st${si}`}>{lanes}</Fragment>;
 
         /* A fanned stage is drawn as one band, so it reads as a single moment
-           in the playbook rather than as three separate sections. */
+           in the playbook rather than as three separate sections. In a guide
+           the same band holds the routes out of a decision, and says so. */
         return (
           <div key={`st${si}`} className="mb-2">
+            {/* the decision's line, dropping into each route */}
+            {routes && <BranchConnector count={stage.lanes.length} gap={14} pad={14} rail={0} />}
             <div className="rounded-2xl p-3.5"
-              style={{ border: "1px dashed rgba(229,62,48,.3)", background: "rgba(229,62,48,.035)" }}>
-              <p className="flex items-center gap-2.5 text-[11px] font-bold uppercase tracking-wider mb-3 ml-0.5" style={{ color: "#F0784B" }}>
-                {stage.lanes.length} at the same time
-                {startsAt && (
+              style={routes
+                ? { border: "1px dashed rgba(224,169,60,.4)", background: "rgba(224,169,60,.05)" }
+                : { border: "1px dashed rgba(229,62,48,.3)", background: "rgba(229,62,48,.035)" }}>
+              <p className="flex items-center gap-2.5 text-[11px] font-bold uppercase tracking-wider mb-3 ml-0.5"
+                style={{ color: routes ? "#E0A93C" : "#F0784B" }}>
+                {routes
+                  ? `${stage.lanes.length} routes${routeFrom ? ` from ${routeFrom}` : ""} — ${nested ? "follow the one that applies" : "one or the other"}`
+                  : `${stage.lanes.length} at the same time`}
+                {!routes && startsAt && (
                   <span className="font-medium normal-case tracking-normal text-[11.5px]" style={{ color: "var(--muted)" }}>
                     — all start {fmtDay(startsAt)}, {fmtTime(startsAt)}
                   </span>
@@ -2259,7 +2280,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
               </p>
               {lanes}
             </div>
-            {slowest && (
+            {!routes && slowest && (
               <div className="flex items-center gap-2.5 mt-3 mb-1 text-[11.5px]" style={{ color: "var(--muted)" }}>
                 <span className="flex-1" style={{ height: 1, background: "var(--border)" }} />
                 <span>the next step waits for the slowest lane — {fmtDay(slowest)}, {fmtTime(slowest)}</span>
