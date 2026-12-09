@@ -13,7 +13,6 @@ const W_MIN = 920;
 const LANE_MIN = 300;           // a lane never gets narrower than this
 const LANE_GAP = 14;
 const BAND_PAD = 14;
-const ROUTE_LABEL = 24;      // the "2 routes from …" line above a guide's lanes
 const RAIL = 44;                // 30px marker plus the live board's 14px card gutter
 const DOT = 30;
 const ROW_GAP = 18;   // the live board's gap between cards in a row
@@ -172,20 +171,29 @@ export function buildPlaybookImage(payload = {}) {
   const flow = payload.flow || {};
   const stages = Array.isArray(flow.stages) ? flow.stages : [];
 
+  /* A guide is read by following the routes, not by counting down a list, so
+     its cards carry no numbered marker and no rail: the gutter those needed
+     goes back to the cards, and a band of routes carries neither a box nor a
+     line of its own. */
+  const guide = flow.type === "guide"
+    || stages.some((st) => (st.lanes || []).some((ln) => (ln.rows || []).some((row) => row.some((step) => step?.guide))));
+  const RAIL_W = guide ? 0 : RAIL;
+  const bandPad = (fanned) => (fanned && guide ? 0 : BAND_PAD);
+
   // The widest stage decides the picture's width, so no lane is squeezed.
   const widestFan = stages.reduce((n, s) => Math.max(n, s.lanes?.length || 1), 1);
   const contentW = Math.max(
     W_MIN - PAD * 2,
     widestFan > 1
-      ? widestFan * (LANE_MIN + RAIL) + (widestFan - 1) * LANE_GAP + BAND_PAD * 2
+      ? widestFan * (LANE_MIN + RAIL_W) + (widestFan - 1) * LANE_GAP + BAND_PAD * 2
       : 0
   );
   const W = contentW + PAD * 2;
 
-  // What a card gets, once its rail has taken its share.
+  // What a card gets, once its rail and the band's padding have taken theirs.
   const laneWidth = (count) => (count > 1
-    ? Math.floor((contentW - BAND_PAD * 2 - (count - 1) * LANE_GAP) / count) - RAIL
-    : contentW - RAIL);
+    ? Math.floor((contentW - bandPad(true) * 2 - (count - 1) * LANE_GAP) / count) - RAIL_W
+    : contentW - RAIL_W);
 
   /* ---- height ---- */
   const titleLines = linesFor(flow.name || "Playbook", 30, contentW);
@@ -205,8 +213,9 @@ export function buildPlaybookImage(payload = {}) {
     const lanes = stage.lanes || [];
     const fanned = lanes.length > 1;
     const width = laneWidth(lanes.length);
+    const routeBand = fanned && guide;     // the routes out of one question
     const laneLayouts = lanes.map((lane, laneIndex) => {
-      const labelHeight = lane.label ? 30 : 0;
+      const labelHeight = lane.label && !routeBand ? 30 : 0;
       if (lane.folded) {
         return {
           lane, laneIndex, labelHeight, folded: true, rows: [],
@@ -232,11 +241,11 @@ export function buildPlaybookImage(payload = {}) {
       return { lane, laneIndex, labelHeight, folded: false, rows, height: y };
     });
     const tallest = laneLayouts.reduce((tall, lane) => Math.max(tall, lane.height), 0);
-    /* A band of routes in a guide carries a line of its own above the lanes
-       and the decision's connector above that, so both are reckoned here. */
-    const routes = fanned && laneLayouts.some((l) => l.rows.some((r) => r.row.some((step) => step.guide)));
-    const height = fanned ? tallest + BAND_PAD * 2 + (routes ? ROUTE_LABEL + BRANCH_H : 0) : tallest;
-    return { stage, stageIndex, lanes: laneLayouts, fanned, routes, width, tallest, height };
+    /* A band of routes carries the question's connector above it and no box
+       around it, so it is reckoned without the box's padding. */
+    const pad = bandPad(fanned);
+    const height = fanned ? tallest + pad * 2 + (routeBand ? BRANCH_H : 0) : tallest;
+    return { stage, stageIndex, lanes: laneLayouts, fanned, routes: routeBand, width, tallest, height, pad };
   });
 
   stageLayouts.forEach((stage) => { H += stage.height + 18; });
@@ -466,7 +475,7 @@ export function buildPlaybookImage(payload = {}) {
     return (
       <div style={{
         display: "flex", alignItems: "flex-start", justifyContent: "flex-start",
-        width: RAIL, height: DOT, flexShrink: 0, marginRight: 0,
+        width: RAIL_W, height: DOT, flexShrink: 0, marginRight: 0,
         position: "relative", zIndex: 3,
       }}>
         <div style={{ position: "relative", width: DOT, height: DOT, flex: "none", display: "flex" }}>
@@ -511,7 +520,7 @@ export function buildPlaybookImage(payload = {}) {
     return (
       <div style={{
         display: "flex", alignItems: "center", justifyContent: "flex-start",
-        width: RAIL, height: DOT, flexShrink: 0, position: "relative", zIndex: 3,
+        width: RAIL_W, height: DOT, flexShrink: 0, position: "relative", zIndex: 3,
       }}>
         <div style={{
           position: "relative", width: DOT, height: DOT, flex: "none",
@@ -551,7 +560,7 @@ export function buildPlaybookImage(payload = {}) {
     return (
       <div style={{
         display: "flex", alignItems: "center", flexShrink: 0,
-        marginLeft: RAIL, width, height: STRIP_H, marginBottom: ROW_GAP,
+        marginLeft: RAIL_W, width, height: STRIP_H, marginBottom: ROW_GAP,
         borderRadius: 14, border: "1px dashed " + C.border, backgroundColor: C.card,
         paddingLeft: 14, paddingRight: 14,
       }}>
@@ -567,19 +576,19 @@ export function buildPlaybookImage(payload = {}) {
   /* The grey rail beside the cards, drawn from the marker down through the
      gap to the next one. It is positioned against the row it belongs to, so
      it starts and stops exactly where that row does. */
-  const railLine = (top) => (
+  const railLine = (top) => (guide ? null : (
     <div style={{
       position: "absolute", left: DOT / 2 - 1, top: top + DOT, bottom: 0,
       width: 2, backgroundColor: C.border,
     }} />
-  );
+  ));
 
   /* The same rail passing a section heading, a closed strip or the space
      between two sections: one unbroken line from the first number to the
      last, the way the board reads. */
-  const railThrough = (left = DOT / 2 - 1) => (
+  const railThrough = (left = DOT / 2 - 1) => (guide ? null : (
     <div style={{ position: "absolute", left, top: 0, bottom: 0, width: 2, backgroundColor: C.border }} />
-  );
+  ));
 
   /* The connector between a decision card and its answers: a stem from the
      card, a rail across, and a drop onto the top edge of each one. Card widths
@@ -589,14 +598,14 @@ export function buildPlaybookImage(payload = {}) {
   const branchConnector = (nextRow, width) => {
     const count = nextRow.row.length;
     /* Whole pixels, so every line in the picture carries the same weight. */
-    const centre = (k) => Math.round(RAIL + k * (nextRow.cardWidth + ROW_GAP) + nextRow.cardWidth / 2);
+    const centre = (k) => Math.round(RAIL_W + k * (nextRow.cardWidth + ROW_GAP) + nextRow.cardWidth / 2);
     const mid = BRANCH_H / 2 - 1;
     const bar = (style, key) => <div key={key} style={{ position: "absolute", backgroundColor: GUIDE.decision, ...style }} />;
     return (
-      <div style={{ display: "flex", position: "relative", width: width + RAIL, height: BRANCH_H, flexShrink: 0 }}>
+      <div style={{ display: "flex", position: "relative", width: width + RAIL_W, height: BRANCH_H, flexShrink: 0 }}>
         {/* the rail beside the cards carries on past the connector */}
         <div style={{ position: "absolute", left: DOT / 2 - 1, top: 0, height: BRANCH_H, width: 2, backgroundColor: C.border }} />
-        {bar({ left: Math.round(RAIL + width / 2) - 1, top: 0, height: mid + 2, width: 2 }, "stem")}
+        {bar({ left: Math.round(RAIL_W + width / 2) - 1, top: 0, height: mid + 2, width: 2 }, "stem")}
         {bar({ left: centre(0) - 1, top: mid, width: centre(count - 1) - centre(0) + 2, height: 2 }, "rail")}
         {nextRow.row.map((_, k) => bar({ left: centre(k) - 1, top: mid, height: BRANCH_H - mid, width: 2 }, `drop${k}`))}
       </div>
@@ -609,9 +618,9 @@ export function buildPlaybookImage(payload = {}) {
        the rail should run on through its heading and past its last card. */
     const { above = false, below = false } = carries;
     return (
-      <div key={key} style={{ display: "flex", flexDirection: "column", width: width + RAIL, flexShrink: 0 }}>
-        {lane.label ? (
-          <div style={{ display: "flex", alignItems: "center", height: 30, paddingLeft: RAIL, position: "relative" }}>
+      <div key={key} style={{ display: "flex", flexDirection: "column", width: width + RAIL_W, flexShrink: 0 }}>
+        {laneLayout.labelHeight ? (
+          <div style={{ display: "flex", alignItems: "center", height: 30, paddingLeft: RAIL_W, position: "relative" }}>
             {above && (below || laneLayout.rows.length) ? railThrough() : null}
             {lane.color ? (
               <div style={{ display: "flex", width: 9, height: 9, borderRadius: 5, backgroundColor: lane.color, marginRight: 8 }} />
@@ -642,10 +651,10 @@ export function buildPlaybookImage(payload = {}) {
                    line beside it can reach across the gap to the next card. */
                 paddingBottom: branches ? 0 : rowLayout.gapAfter,
               }}>
-                {trails ? railLine(0) : null}
+                {trails && !guide ? railLine(0) : null}
                 {row.map((step, k) => (
                   <div key={k} style={{ display: "flex", alignItems: "flex-start", flexShrink: 0, marginRight: k === row.length - 1 ? 0 : ROW_GAP }}>
-                    {k === 0 ? rail(step) : null}
+                    {k === 0 && !guide ? rail(step) : null}
                     {stepCard(step, rowLayout.cardWidth, k)}
                   </div>
                 ))}
@@ -735,17 +744,12 @@ export function buildPlaybookImage(payload = {}) {
               );
             }
 
-            /* In a guide the lanes are the routes out of the decision above,
-               so the band says so and wears the decision's colour rather than
-               the one that means "at the same time". */
+            /* In a guide the lanes are the routes out of the question above.
+               The connector says so on its own, so there is no box and no line
+               of words above the columns. */
             const routes = stageLayout.routes;
-            const before = stageLayouts[si - 1];
-            const cameFrom = before?.lanes?.[before.lanes.length - 1]?.rows?.slice(-1)[0]?.row?.slice(-1)[0];
-            /* An imported band carries the question it came out of; anything
-               else falls back to the card just above it. */
-            const asked = String(stageLayout.stage?.routeFrom || "").trim().slice(0, 60);
-            const from = !routes ? "" : asked || (cameFrom?.decision ? String(cameFrom.title || "").trim().slice(0, 60) : "");
-            const centre = (k) => Math.round(BAND_PAD + k * (width + RAIL + LANE_GAP) + (width + RAIL) / 2);
+            const pad = stageLayout.pad;
+            const centre = (k) => Math.round(pad + k * (width + RAIL_W + LANE_GAP) + (width + RAIL_W) / 2);
 
             return (
               <div key={si} style={{ display: "flex", flexDirection: "column", marginBottom: lastStage ? 0 : 18, flexShrink: 0 }}>
@@ -759,19 +763,12 @@ export function buildPlaybookImage(payload = {}) {
                   </div>
                 ) : null}
                 {/* Work running at the same time is boxed. Routes are not:
-                    the connector above already says they belong together, and
-                    the padding stays so the band keeps its measured height. */}
+                    the connector above already says they belong together. */}
                 <div style={{
                   display: "flex", flexDirection: "column", flexShrink: 0, borderRadius: 18,
                   ...(routes ? {} : { border: `1px dashed ${C.bandBorder}`, backgroundColor: C.band }),
-                  padding: BAND_PAD,
+                  padding: pad,
                 }}>
-                  {routes ? (
-                    <div style={{
-                      display: "flex", fontSize: 10, fontWeight: 700, letterSpacing: 1.2,
-                      textTransform: "uppercase", color: GUIDE.decision, marginBottom: 10, marginLeft: 2,
-                    }}>{`${lanes.length} routes${from ? ` from ${from}` : ""} — one or the other`}</div>
-                  ) : null}
                   {row}
                 </div>
               </div>
