@@ -243,6 +243,24 @@ export function stagesOf(flow) {
   return stages;
 }
 
+/* The question a band of routes came out of.
+
+   An imported guide names a route "<question> > <answer>", so when every lane
+   of a band shares the same question the band can say it once and each lane
+   need only carry its own answer. Returns "" when the lanes were not named
+   that way, which is every band the importer did not build. */
+export function bandRoute(labels) {
+  const parts = (labels || []).filter(Boolean).map((label) => String(label).split(" > "));
+  if (parts.length < 2 || parts.some((p) => p.length < 2)) return "";
+  const head = parts[0].slice(0, -1).join(" > ");
+  return parts.every((p) => p.slice(0, -1).join(" > ") === head) ? head : "";
+}
+
+/* A lane's own name, with the question the band already shows taken off. */
+export const laneName = (label, from) => (from && String(label || "").startsWith(`${from} > `)
+  ? String(label).slice(from.length + 3)
+  : String(label || ""));
+
 /* How long the whole playbook takes: the last finish across every track. In one
    column that is simply the final step. */
 export function scheduleEnd(flow, schedule) {
