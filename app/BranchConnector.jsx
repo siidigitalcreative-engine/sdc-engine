@@ -18,7 +18,14 @@ export const BRANCH_H = 36;     // the room the connector takes
 export const BRANCH_RAIL = 44;  // the 30px marker plus the 14px gutter before a card
 export const BRANCH_COLOR = "#E0A93C";
 
-export default function BranchConnector({ count }) {
+/* gap, pad and rail let the same piece serve two places: under a decision in
+   a column of cards, and over a band of routes that has padding of its own.
+
+   `from` says which column above the stem comes down from, for a question that
+   sits inside a column rather than across the whole width: pass the column's
+   index and how many columns that band had, and the stem lands on its centre
+   so the routes read as coming out of that card. */
+export default function BranchConnector({ count, gap = BRANCH_GAP, pad = 0, rail = BRANCH_RAIL, from = null }) {
   const box = useRef(null);
   const [width, setWidth] = useState(0);
   /* How far the connector itself sits off a whole pixel. Taking it off every
@@ -44,22 +51,35 @@ export default function BranchConnector({ count }) {
   }, [count]);
 
   const n = Math.max(1, count);
-  const card = (width - (n - 1) * BRANCH_GAP) / n;
-  const centre = (k) => Math.round(k * (card + BRANCH_GAP) + card / 2) - skew;
+  const card = (width - pad * 2 - (n - 1) * gap) / n;
+  const centre = (k) => Math.round(pad + k * (card + gap) + card / 2) - skew;
   const mid = BRANCH_H / 2 - 1;
   const bar = { position: "absolute", background: BRANCH_COLOR, borderRadius: 1 };
 
+  /* The stem comes down the middle, unless the question sits in a column of
+     the band above, in which case it comes down that column. */
+  const stem = (() => {
+    if (!from || !(from.count > 1)) return Math.round(width / 2) - skew;
+    const m = Math.max(1, from.count);
+    const p = from.pad || 0;
+    const g = from.gap ?? gap;
+    const w = (width - p * 2 - (m - 1) * g) / m;
+    return Math.round(p + Math.max(0, from.index) * (w + g) + w / 2) - skew;
+  })();
+  const left = Math.min(centre(0), stem);
+  const right = Math.max(centre(n - 1), stem);
+
   return (
     <div ref={box} aria-hidden="true" className="tp-branch"
-      style={{ height: BRANCH_H, marginLeft: BRANCH_RAIL, width: `calc(100% - ${BRANCH_RAIL}px)` }}>
+      style={{ height: BRANCH_H, marginLeft: rail, width: rail ? `calc(100% - ${rail}px)` : "100%" }}>
       {width > 0 && (
         <>
-          {/* down from the decision card, which fills this width on its own */}
+          {/* down from the card the routes come out of */}
           <span className="tp-branch-trunk"
-            style={{ ...bar, left: Math.round(width / 2) - 1 - skew, top: 0, height: mid + 2, width: 2 }} />
-          {/* across, from the first answer's centre to the last */}
+            style={{ ...bar, left: stem - 1, top: 0, height: mid + 2, width: 2 }} />
+          {/* across, reaching from the stem to every answer */}
           <span className="tp-branch-fan"
-            style={{ ...bar, top: mid, height: 2, left: centre(0) - 1, width: centre(n - 1) - centre(0) + 2 }} />
+            style={{ ...bar, top: mid, height: 2, left: left - 1, width: right - left + 2 }} />
           {/* and down onto the top edge of each one */}
           {Array.from({ length: n }, (_, k) => (
             <span key={k} className="tp-branch-fan"
