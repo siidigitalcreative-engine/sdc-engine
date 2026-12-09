@@ -56,7 +56,10 @@ export async function POST(request) {
     const newSkus = (Array.isArray(body.newSkus) ? body.newSkus : [])
       .map((line) => ({
         sku: clean(line?.sku, 60),
-        name: clean(line?.description ?? line?.name, 160),
+        /* The SKU app may send either or both: its name is the product's
+           name, its description the line about it. */
+        name: clean(line?.name ?? line?.title, 160),
+        desc: clean(line?.description ?? line?.desc, 240),
         ...(Number(line?.qty) > 0 ? { qty: Math.round(Number(line.qty)) } : {}),
         via: "sku-app",
       }))
@@ -105,7 +108,7 @@ export async function POST(request) {
     const first = newSkus[0];
 
     const name = newSkus.length === 1
-      ? (first.name || first.sku)
+      ? (first.name || first.desc || first.sku)
       : `${newSkus.length} new SKUs${containerNo ? ` · ${containerNo}` : ""}`;
 
     const desc = [
