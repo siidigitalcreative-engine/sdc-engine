@@ -70,7 +70,7 @@ function LockersInner() {
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-7 pb-8">
-        {tab === "tables" ? <Tables deptView={deptView} /> : <Lockers deptView={deptView} />}
+        {tab === "tables" ? <Tables deptView={deptView} area="lockers" /> : <Lockers deptView={deptView} />}
       </div>
     </main>
   );
