@@ -15,10 +15,50 @@ const TABLE_W = COL.brand + COL.product + COL.pieces + COL.price;
 const HEAD_ROW = 34;
 const TIER_ROW = 38;
 
+/* How many characters of this size fit across that width. Inter averages a
+   little over half the type size per character; the same reckoning is used
+   for cutting a line short and for wrapping one. */
+const perLine = (width, size) => Math.max(1, Math.floor(Math.max(0, width) / (size * 0.54)));
+
+/* Wrapping that breaks between words, not through the middle of them, and
+   fills the width it is given. A word longer than the line is split, since
+   there is nowhere else for it to go. */
+function wrapText(value, width, size) {
+  const limit = perLine(width, size);
+  const out = [];
+  for (const paragraph of String(value ?? "").split("\n")) {
+    let line = "";
+    const push = () => { out.push(line); line = ""; };
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      if (!line) line = word;
+      else if (line.length + 1 + word.length <= limit) line += ` ${word}`;
+      else { push(); line = word; }
+      while (line.length > limit) { out.push(line.slice(0, limit)); line = line.slice(limit); }
+    }
+    push();
+  }
+  return out.length ? out : [""];
+}
+
+/* A cell's text, wrapped on words and filling the height the row was given:
+   as many lines as fit, and an ellipsis on the last only when there really is
+   more below it. On screen the cell wraps and clips in the same way. */
+const CELL_LINE = 18;
+function cellLines(value, width, size, height) {
+  const lines = wrapText(value, width, size);
+  const room = Math.max(1, Math.floor(height / CELL_LINE));
+  if (lines.length <= room) return lines;
+  const shown = lines.slice(0, room);
+  const last = shown[room - 1] ?? "";
+  const limit = perLine(width, size);
+  shown[room - 1] = `${last.slice(0, Math.max(0, limit - 1)).replace(/\s+$/, "")}…`;
+  return shown;
+}
+
 // One line, cut to the column it sits in, since satori has no text-overflow.
 function fit(text, width, size) {
   const value = String(text ?? "");
-  const budget = Math.floor(Math.max(0, width - 24) / (size * 0.54));
+  const budget = perLine(width - 24, size);
   if (value.length <= budget) return value;
   return budget > 1 ? `${value.slice(0, budget - 1)}…` : "";
 }
@@ -138,7 +178,7 @@ function buildGridImage({sheet,stamp}) {
  const width=Math.max(360,widths.reduce((a,b)=>a+b,0)+68),height=156+heights.reduce((a,b)=>a+b,0);
  if(width>8192||height>8192||width*height>16000000) throw new Error("Table is too large for a single PNG. Reduce dimensions before exporting.");
  const box=(w,h)=>({display:"flex",width:w,height:h,padding:8,borderRight:`1px solid ${C.border}`,borderBottom:`1px solid ${C.border}`,overflow:"hidden",fontSize:13});
- const element=<div style={{display:"flex",flexDirection:"column",width,height,background:C.page,color:C.text,padding:34,fontFamily:"Inter, InterExt"}}><div style={{display:"flex",fontSize:24,fontWeight:700}}>{fit(sheet.name,width-68,24)}</div><div style={{display:"flex",fontSize:12,color:C.muted,marginTop:6,marginBottom:12}}>{fit([sheet.note,stamp].filter(Boolean).join(" · "),width-68,12)}</div><div style={{display:"flex",background:C.card}}>{columns.map((c,i)=><div key={c.id} style={{...box(widths[i],34),fontWeight:700}}>{fit(c.name,widths[i],13)}</div>)}</div>{rows.map((r,j)=><div key={r.id} style={{display:"flex",background:C.card}}>{columns.map((c,i)=>{let v=r.cells?.[c.id];const option=c.type==="single"?(c.options||[]).find(o=>o.id===v):null;if(c.type==="single")v=option?.label||"";if(c.type==="date"&&/^\d{4}-\d{2}-\d{2}$/.test(v||"")){const [y,m,d]=v.split("-");v=(c.dateFormat||"YYYY/MM/DD").replace("YYYY",y).replace("MM",m).replace("DD",d);}return <div key={c.id} style={{...box(widths[i],heights[j]),flexDirection:"column"}}>{Array.isArray(v)?v.map((f,k)=>{const image=mediaPreview(f,widths[i]-16,240);return <div key={k} style={{display:"flex",flexDirection:"column",marginBottom:4}}>{image?<img src={image.src} width={image.width} height={image.height}/>:<div style={{display:"flex",height:18}}>Preview unavailable</div>}</div>}):option?optionPill(option,fit(v,widths[i]-16,12)):fit(v,widths[i],13)}</div>;})}</div>)}</div>;
+ const element=<div style={{display:"flex",flexDirection:"column",width,height,background:C.page,color:C.text,padding:34,fontFamily:"Inter, InterExt"}}><div style={{display:"flex",fontSize:24,fontWeight:700}}>{fit(sheet.name,width-68,24)}</div><div style={{display:"flex",fontSize:12,color:C.muted,marginTop:6,marginBottom:12}}>{fit([sheet.note,stamp].filter(Boolean).join(" · "),width-68,12)}</div><div style={{display:"flex",background:C.card}}>{columns.map((c,i)=><div key={c.id} style={{...box(widths[i],34),fontWeight:700}}>{fit(c.name,widths[i],13)}</div>)}</div>{rows.map((r,j)=><div key={r.id} style={{display:"flex",background:C.card}}>{columns.map((c,i)=>{let v=r.cells?.[c.id];const option=c.type==="single"?(c.options||[]).find(o=>o.id===v):null;if(c.type==="single")v=option?.label||"";if(c.type==="date"&&/^\d{4}-\d{2}-\d{2}$/.test(v||"")){const [y,m,d]=v.split("-");v=(c.dateFormat||"YYYY/MM/DD").replace("YYYY",y).replace("MM",m).replace("DD",d);}return <div key={c.id} style={{...box(widths[i],heights[j]),flexDirection:"column"}}>{Array.isArray(v)?v.map((f,k)=>{const image=mediaPreview(f,widths[i]-16,240);return <div key={k} style={{display:"flex",flexDirection:"column",marginBottom:4}}>{image?<img src={image.src} width={image.width} height={image.height}/>:<div style={{display:"flex",height:18}}>Preview unavailable</div>}</div>}):option?optionPill(option,fit(v,widths[i]-16,12)):cellLines(v,widths[i]-16,13,heights[j]-16).map((line,k)=><div key={k} style={{display:"flex",height:CELL_LINE}}>{line}</div>)}</div>;})}</div>)}</div>;
  return {element,width,height};
 }
 
@@ -152,7 +192,10 @@ function mediaPreview(f, maxW, maxH) {
 
 function buildRecordImage({sheet,stamp}) {
  const row=sheet.rows?.[0] || {};
- const wrap=(value,limit)=>String(value??"").split("\n").flatMap(line=>{const chars=Array.from(line);const lines=[];for(let i=0;i<chars.length;i+=limit)lines.push(chars.slice(i,i+limit).join(""));return lines.length?lines:[""];});
+ /* The card is 720 wide: 652 inside the page padding, 628 inside a field's
+    own padding. Lines are wrapped to that, so they run the full width of the
+    card instead of stopping a third of the way across. */
+ const CARD=652, FIELD=628;
  const populatedFields=sheet.columns.map(c=>{
   let v=row.cells?.[c.id];
   const option=c.type==="single"?(c.options||[]).find(o=>o.id===v):null;
@@ -161,13 +204,13 @@ function buildRecordImage({sheet,stamp}) {
   const media=Array.isArray(v)?v.map(f=>({label:f.type?.startsWith("video/")?"Video attachment":"Image attachment",image:mediaPreview(f,560,360)})):[];
   if(Array.isArray(v))v="";
   if (!media.length && !String(v ?? "").trim()) return null;
-  const labels=wrap(c.name,36),lines=media.length?[]:wrap(v,36);
-  for(const m of media)m.lines=m.image?[]:wrap("Preview unavailable",36);
+  const labels=wrapText(c.name,FIELD,14),lines=media.length?[]:wrapText(v,FIELD,18);
+  for(const m of media)m.lines=m.image?[]:wrapText("Preview unavailable",FIELD,18);
   return {id:c.id,option,name:c.name,value:String(v ?? ""),labels,lines,media,height:24+labels.length*20+lines.length*(option?28:24)+media.reduce((n,m)=>n+m.lines.length*24+(m.image?m.image.height+12:0)+8,0)};
  }).filter(Boolean);
  const first=populatedFields[0];
- const titleLabel=first?wrap(first.name,36):[];
- const title=wrap(first?(first.media.length?first.media[0].label:first.value):(sheet.name||"Table"),28);
+ const titleLabel=first?wrapText(first.name,CARD,14):[];
+ const title=wrapText(first?(first.media.length?first.media[0].label:first.value):(sheet.name||"Table"),CARD,26);
  const fields=first&&!first.media.length?populatedFields.slice(1):populatedFields;
  const width=720,height=100+titleLabel.length*20+title.length*32+fields.reduce((n,f)=>n+f.height,0);
  if(height>8192)throw new Error("This record is too large for a single PNG.");
