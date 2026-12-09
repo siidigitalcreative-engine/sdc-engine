@@ -268,6 +268,19 @@ export default function PublicPlaybookPage() {
              above says they belong together, so there is no box, no heading
              line, and no lane title: each column starts at its first card. */
           const routeBand = playbook.type === "guide" && fanned;
+          /* Which column above the question sits in, so the connector comes
+             down out of that card rather than down the middle. */
+          const outOf = (() => {
+            const asked = String(stage.routeFrom || "").trim();
+            const previous = playbook.stages[si - 1];
+            if (!routeBand || !asked || !previous || previous.lanes.length < 2) return null;
+            const k = previous.lanes.findIndex((ln) => {
+              const rows = ln.rows || [];
+              const last = rows[rows.length - 1] || [];
+              return String(last[last.length - 1]?.title || "").trim() === asked;
+            });
+            return k < 0 ? null : { index: k, count: previous.lanes.length, gap: 14, pad: 0 };
+          })();
           const lanes = (
             <div style={fanned ? { display: "flex", gap: 14, alignItems: "flex-start", overflowX: "auto" } : undefined}>
               {stage.lanes.map((lane, li) => {
@@ -356,7 +369,7 @@ export default function PublicPlaybookPage() {
           if (!fanned) return <div key={si}>{lanes}</div>;
           return (
             <div key={si} className="mb-2">
-              {routeBand && <BranchConnector count={stage.lanes.length} gap={14} pad={0} rail={0} />}
+              {routeBand && <BranchConnector count={stage.lanes.length} gap={14} pad={0} rail={0} from={outOf} />}
               <div className={routeBand ? undefined : "rounded-2xl p-2.5"}
                 style={routeBand
                   ? undefined
