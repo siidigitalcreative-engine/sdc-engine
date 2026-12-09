@@ -758,10 +758,12 @@ export function buildPlaybookImage(payload = {}) {
                     ))}
                   </div>
                 ) : null}
+                {/* Work running at the same time is boxed. Routes are not:
+                    the connector above already says they belong together, and
+                    the padding stays so the band keeps its measured height. */}
                 <div style={{
-                  display: "flex", flexDirection: "column", flexShrink: 0,
-                  border: `1px dashed ${routes ? "rgba(224,169,60,.4)" : C.bandBorder}`, borderRadius: 18,
-                  backgroundColor: routes ? "rgba(224,169,60,.05)" : C.band,
+                  display: "flex", flexDirection: "column", flexShrink: 0, borderRadius: 18,
+                  ...(routes ? {} : { border: `1px dashed ${C.bandBorder}`, backgroundColor: C.band }),
                   padding: BAND_PAD,
                 }}>
                   {routes ? (
