@@ -930,7 +930,7 @@ function PlugPlayPageInner() {
       flow: {
         name: flow.name,
         // The products this playbook covers, when it covers any.
-        skus: flow.tracksSkus ? (flow.skus || []).map((x) => ({ sku: x.sku, name: x.name || "" })) : [],
+        skus: flow.tracksSkus ? (flow.skus || []).map((x) => ({ sku: x.sku, name: x.name || "", desc: x.desc || "" })) : [],
         desc: flow.desc || "",
         depts: (flow.depts || []).map((d) => deptById[d]).filter(Boolean).map((d) => ({ name: d.name, color: d.color })),
         startedAt: flow.startedAt || 0,
@@ -2594,6 +2594,7 @@ function SkuStrip({ flow, patchFlow }) {
   const [open, setOpen] = useState(true);
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
+  const [desc, setDesc] = useState("");
   const [qty, setQty] = useState("");
 
   const save = (next, verb, subject) =>
@@ -2612,8 +2613,10 @@ function SkuStrip({ flow, patchFlow }) {
       known.add(one.toUpperCase());
       fresh.push({
         sku: one,
-        // The description and the count belong to a single code, not a paste.
+        // The name, the description and the count belong to a single code,
+        // not to a pasted column of them.
         name: codes.length === 1 ? name.trim() : "",
+        ...(codes.length === 1 && desc.trim() ? { desc: desc.trim() } : {}),
         ...(codes.length === 1 && Number(qty) > 0 ? { qty: Number(qty) } : {}),
       });
     }
@@ -2621,7 +2624,7 @@ function SkuStrip({ flow, patchFlow }) {
     save([...skus, ...fresh],
       fresh.length === 1 ? "added a SKU" : `added ${fresh.length} SKUs`,
       fresh.length === 1 ? fresh[0].sku : "");
-    setCode(""); setName(""); setQty("");
+    setCode(""); setName(""); setDesc(""); setQty("");
   };
 
   const remove = (one) => save(skus.filter((s) => s.sku !== one), "removed a SKU", one);
@@ -2650,6 +2653,7 @@ function SkuStrip({ flow, patchFlow }) {
               <div className="hidden sm:flex items-center gap-3 px-3 py-2 text-[10.5px] font-bold uppercase tracking-wide"
                 style={{ background: "var(--col)", color: "var(--faint)" }}>
                 <span style={{ width: 160 }}>SKU</span>
+                <span className="flex-1">Name</span>
                 <span className="flex-1">Description</span>
                 <span style={{ width: 70, textAlign: "right" }}>Qty</span>
                 <span style={{ width: 24 }} />
@@ -2659,8 +2663,11 @@ function SkuStrip({ flow, patchFlow }) {
                 <div key={s.sku} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5"
                   style={{ borderTop: i ? "1px solid var(--border)" : "none" }}>
                   <span className="text-[12.5px] font-bold tabular-nums shrink-0 tp-clip" style={{ color: "var(--text)", width: 160 }}>{s.sku}</span>
-                  <span className="text-xs flex-1 min-w-[150px] truncate" style={{ color: s.name ? "var(--text-2)" : "var(--faint)" }}>
-                    {s.name || "No description"}
+                  <span className="text-xs flex-1 min-w-[140px] truncate" style={{ color: s.name ? "var(--text)" : "var(--faint)" }}>
+                    {s.name || "No name"}
+                  </span>
+                  <span className="text-xs flex-1 min-w-[140px] truncate" style={{ color: s.desc ? "var(--text-2)" : "var(--faint)" }}>
+                    {s.desc || "No description"}
                   </span>
                   <span className="text-xs tabular-nums shrink-0" style={{ color: "var(--muted)", width: 70, textAlign: "right" }}>
                     {s.qty ? `${s.qty} pcs` : ""}
@@ -2685,8 +2692,12 @@ function SkuStrip({ flow, patchFlow }) {
               style={{ ...cell, flex: "1 1 150px" }} />
             <input value={name} onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
+              placeholder="Name" className="rounded-lg px-3 py-2 text-sm outline-none"
+              style={{ ...cell, flex: "1 1 150px" }} />
+            <input value={desc} onChange={(e) => setDesc(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
               placeholder="Description" className="rounded-lg px-3 py-2 text-sm outline-none"
-              style={{ ...cell, flex: "2 1 180px" }} />
+              style={{ ...cell, flex: "1 1 170px" }} />
             <input value={qty} inputMode="numeric" onChange={(e) => setQty(e.target.value.replace(/\D/g, ""))}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
               placeholder="Qty" className="rounded-lg px-3 py-2 text-sm outline-none"
