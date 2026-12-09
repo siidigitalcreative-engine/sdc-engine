@@ -833,6 +833,31 @@ function PlugPlayPageInner() {
     } catch (e) { setErr(e.message || "Unable to create the playbook."); }
   };
 
+  /* A guide built out of a FigJam board: the shapes become cards, the arrows
+     decide the order, and the pictures are copied across so they do not go
+     dark when Figma's links expire. */
+  const [importing, setImporting] = useState(false);
+  const importFigjam = async (link) => {
+    const url = String(link || "").trim();
+    if (!url || importing) return;
+    setImporting(true);
+    setErr("");
+    try {
+      const res = await fetch("/api/plugplay/import/figjam", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, name: (flowModal?.name || "").trim() || undefined }),
+      });
+      if (!res.ok) throw new Error(await readError(res, "That board could not be read."));
+      const body = await res.json();
+      setFlows(body.flows || []);
+      setCurrentId(body.flow?.id || null);
+      setFlowModal(null);
+      setView("flow");
+      if (body.warnings?.length) setErr(body.warnings.join(" "));
+    } catch (e) { setErr(e.message || "That board could not be read."); }
+    setImporting(false);
+  };
+
   /* Keep this playbook as it is and put a copy in Templates. The copy is a
      fresh pattern: every step back to the start, no run clock, no history. */
   const copyAsTemplate = async () => {
@@ -1132,7 +1157,7 @@ function PlugPlayPageInner() {
         <FlowModal data={flowModal} setData={setFlowModal} departments={meta?.departments || []}
           flows={[...flowsIn("templates"), ...flowsIn("active")]}
           onClose={() => setFlowModal(null)} onSave={flowModal.mode === "edit" ? saveFlowDetails : createFlow}
-          onCopyAsTemplate={copyAsTemplate} />
+          onCopyAsTemplate={copyAsTemplate} onImportFigjam={importFigjam} importing={importing} />
       )}
 
       {historyOpen && flow && <HistoryModal flow={flow} peopleById={peopleById} onClose={() => setHistoryOpen(false)} />}
@@ -2589,6 +2614,58 @@ function StepModal({ guide, data, departments, libs, loadLibrary, statuses, peop
    Paste a code, or a whole column from a sheet: one per line, or separated by
    commas or tabs. A line may carry a description after the code, which is how
    a list pasted from the SKU master keeps its names. */
+/* One saved SKU, which can be typed over in place. The boxes hold their own
+   text while being edited and hand it over on leaving the box or pressing
+   Enter, so a change is one write rather than one per keystroke. Escape puts
+   the row back as it was. */
+function SkuRow({ item, first, onEdit, onRemove }) {
+  const read = () => ({
+    sku: item.sku,
+    name: item.name || "",
+    desc: item.desc || "",
+    qty: item.qty ? String(item.qty) : "",
+  });
+  const [draft, setDraft] = useState(read);
+  useEffect(() => { setDraft(read()); }, [item.sku, item.name, item.desc, item.qty]);   // follow the saved copy
+
+  const commit = () => { if (!onEdit(item, draft)) setDraft(read()); };
+  const keys = (e) => {
+    if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); }
+    if (e.key === "Escape") { setDraft(read()); e.currentTarget.blur(); }
+  };
+  const box = {
+    background: "transparent", border: "1px solid transparent", borderRadius: 7,
+    padding: "3px 6px", outline: "none", minWidth: 0,
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-2 tp-skurow"
+      style={{ borderTop: first ? "none" : "1px solid var(--border)" }}>
+      <input value={draft.sku} onChange={(e) => setDraft((d) => ({ ...d, sku: e.target.value }))}
+        onBlur={commit} onKeyDown={keys} aria-label="SKU code"
+        className="text-[12.5px] font-bold tabular-nums shrink-0"
+        style={{ ...box, color: "var(--text)", width: 160, textTransform: "uppercase" }} />
+      <input value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+        onBlur={commit} onKeyDown={keys} placeholder="No name" aria-label="Name"
+        className="text-xs flex-1 min-w-[140px]" style={{ ...box, color: "var(--text)" }} />
+      <input value={draft.desc} onChange={(e) => setDraft((d) => ({ ...d, desc: e.target.value }))}
+        onBlur={commit} onKeyDown={keys} placeholder="No description" aria-label="Description"
+        className="text-xs flex-1 min-w-[140px]" style={{ ...box, color: "var(--text-2)" }} />
+      <input value={draft.qty} inputMode="numeric"
+        onChange={(e) => setDraft((d) => ({ ...d, qty: e.target.value.replace(/\D/g, "") }))}
+        onBlur={commit} onKeyDown={keys} placeholder="Qty" aria-label="Quantity"
+        className="text-xs tabular-nums shrink-0" style={{ ...box, color: "var(--muted)", width: 70, textAlign: "right" }} />
+      <span className="flex items-center gap-1.5 shrink-0" style={{ width: 24 }}>
+        {item.via === "sku-app" && (
+          <span title="Came from the SKU app" className="h-1.5 w-1.5 rounded-full shrink-0" style={{ background: "#3FA37A" }} />
+        )}
+        <button onClick={onRemove} title="Remove"
+          className="tp-ib h-6 w-6 flex items-center justify-center rounded-lg shrink-0" style={{ color: "#E5536E" }}><X size={13} /></button>
+      </span>
+    </div>
+  );
+}
+
 function SkuStrip({ flow, patchFlow }) {
   const skus = flow.skus || [];
   const [open, setOpen] = useState(true);
@@ -2629,6 +2706,26 @@ function SkuStrip({ flow, patchFlow }) {
 
   const remove = (one) => save(skus.filter((s) => s.sku !== one), "removed a SKU", one);
 
+  /* Changing a saved one. The code is what tells two rows apart, so a blank
+     code or one already in the list is refused and the row goes back to what
+     it was. Clearing a name, a description or a count clears it for good. */
+  const edit = (was, next) => {
+    const code = String(next.sku || "").toUpperCase().replace(/\s+/g, " ").trim();
+    if (!code) return false;
+    if (code !== was.sku && skus.some((s) => s.sku.toUpperCase() === code)) return false;
+    const count = Number(next.qty);
+    const row = {
+      sku: code,
+      name: String(next.name || "").trim(),
+      ...(String(next.desc || "").trim() ? { desc: String(next.desc).trim() } : {}),
+      ...(Number.isFinite(count) && count > 0 ? { qty: Math.round(count) } : {}),
+      ...(was.via ? { via: was.via } : {}),
+    };
+    if (JSON.stringify(row) === JSON.stringify(was)) return true;          // nothing actually changed
+    save(skus.map((s) => (s.sku === was.sku ? row : s)), "edited a SKU", code);
+    return true;
+  };
+
   const cell = { ...field, minWidth: 0 };
 
   return (
@@ -2660,26 +2757,7 @@ function SkuStrip({ flow, patchFlow }) {
               </div>
 
               {skus.map((s, i) => (
-                <div key={s.sku} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5"
-                  style={{ borderTop: i ? "1px solid var(--border)" : "none" }}>
-                  <span className="text-[12.5px] font-bold tabular-nums shrink-0 tp-clip" style={{ color: "var(--text)", width: 160 }}>{s.sku}</span>
-                  <span className="text-xs flex-1 min-w-[140px] truncate" style={{ color: s.name ? "var(--text)" : "var(--faint)" }}>
-                    {s.name || "No name"}
-                  </span>
-                  <span className="text-xs flex-1 min-w-[140px] truncate" style={{ color: s.desc ? "var(--text-2)" : "var(--faint)" }}>
-                    {s.desc || "No description"}
-                  </span>
-                  <span className="text-xs tabular-nums shrink-0" style={{ color: "var(--muted)", width: 70, textAlign: "right" }}>
-                    {s.qty ? `${s.qty} pcs` : ""}
-                  </span>
-                  <span className="flex items-center gap-1.5 shrink-0" style={{ width: 24 }}>
-                    {s.via === "sku-app" && (
-                      <span title="Came from the SKU app" className="h-1.5 w-1.5 rounded-full shrink-0" style={{ background: "#3FA37A" }} />
-                    )}
-                    <button onClick={() => remove(s.sku)} title="Remove"
-                      className="tp-ib h-6 w-6 flex items-center justify-center rounded-lg shrink-0" style={{ color: "#E5536E" }}><X size={13} /></button>
-                  </span>
-                </div>
+                <SkuRow key={s.sku} item={s} first={!i} onEdit={edit} onRemove={() => remove(s.sku)} />
               ))}
             </div>
           )}
@@ -3042,8 +3120,9 @@ function SectionModal({ data, departments, onClose, onSave }) {
   );
 }
 
-function FlowModal({ data, setData, departments, flows, onClose, onSave, onCopyAsTemplate }) {
+function FlowModal({ data, setData, departments, flows, onClose, onSave, onCopyAsTemplate, onImportFigjam, importing }) {
   const isNew = data.mode === "new";
+  const [board, setBoard] = useState("");
   // Pick order is kept: the first department picked leads.
   const toggle = (id) => setData((d) => ({ ...d, depts: d.depts.includes(id) ? d.depts.filter((x) => x !== id) : [...d.depts, id] }));
 
@@ -3068,6 +3147,28 @@ function FlowModal({ data, setData, departments, flows, onClose, onSave, onCopyA
                 );
               })}
             </div>
+          </div>
+        )}
+        {isNew && !data.from && data.type === "guide" && (
+          <div className="rounded-xl p-3" style={{ background: "var(--col)", border: "1px solid var(--border)" }}>
+            <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>
+              Already drawn in FigJam? Paste the board link and it is built for you
+            </span>
+            <div className="flex gap-2 mt-1.5">
+              <input value={board} onChange={(e) => setBoard(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onImportFigjam(board); } }}
+                placeholder="https://www.figma.com/board/…" aria-label="FigJam board link"
+                className="flex-1 min-w-0 rounded-lg px-3 py-2 text-sm outline-none" style={field} />
+              <button type="button" onClick={() => onImportFigjam(board)} disabled={!board.trim() || importing}
+                className="tp-pill rounded-lg px-3 py-2 text-sm font-semibold shrink-0"
+                style={{ background: ACCENT, color: ON_ACCENT, opacity: !board.trim() || importing ? 0.5 : 1 }}>
+                {importing ? "Reading…" : "Build it"}
+              </button>
+            </div>
+            <p className="text-[11px] mt-1.5 leading-snug" style={{ color: "var(--faint)" }}>
+              Stickies and shapes become cards, diamonds become decisions, the arrows set the order, and a FigJam
+              section becomes a section. Pictures come across too.
+            </p>
           </div>
         )}
         {!isNew && data.type === "guide" && (
