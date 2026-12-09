@@ -106,7 +106,9 @@ export async function getPublicPlaybook(token, view) {
           const end = schedule[item.id]?.end;
           const tools = item.tools?.length ? item.tools : [];
           return {
-            no: k === 0 ? at : null,
+            /* A guide is read by following the routes, not by counting, so its
+               markers keep their shape and carry no number. */
+            no: k === 0 ? (flow.type === "guide" ? "" : at) : null,
             title: item.title,
             desc: item.desc || "",
             ...(flow.type === "guide" ? {
