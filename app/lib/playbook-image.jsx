@@ -13,6 +13,7 @@ const W_MIN = 920;
 const LANE_MIN = 300;           // a lane never gets narrower than this
 const LANE_GAP = 14;
 const BAND_PAD = 14;
+const ROUTE_LABEL = 24;      // the "2 routes from …" line above a guide's lanes
 const RAIL = 44;                // 30px marker plus the live board's 14px card gutter
 const DOT = 30;
 const ROW_GAP = 18;   // the live board's gap between cards in a row
@@ -231,8 +232,11 @@ export function buildPlaybookImage(payload = {}) {
       return { lane, laneIndex, labelHeight, folded: false, rows, height: y };
     });
     const tallest = laneLayouts.reduce((tall, lane) => Math.max(tall, lane.height), 0);
-    const height = fanned ? tallest + BAND_PAD * 2 : tallest;
-    return { stage, stageIndex, lanes: laneLayouts, fanned, width, tallest, height };
+    /* A band of routes in a guide carries a line of its own above the lanes
+       and the decision's connector above that, so both are reckoned here. */
+    const routes = fanned && laneLayouts.some((l) => l.rows.some((r) => r.row.some((step) => step.guide)));
+    const height = fanned ? tallest + BAND_PAD * 2 + (routes ? ROUTE_LABEL + BRANCH_H : 0) : tallest;
+    return { stage, stageIndex, lanes: laneLayouts, fanned, routes, width, tallest, height };
   });
 
   stageLayouts.forEach((stage) => { H += stage.height + 18; });
@@ -731,13 +735,42 @@ export function buildPlaybookImage(payload = {}) {
               );
             }
 
+            /* In a guide the lanes are the routes out of the decision above,
+               so the band says so and wears the decision's colour rather than
+               the one that means "at the same time". */
+            const routes = stageLayout.routes;
+            const before = stageLayouts[si - 1];
+            const cameFrom = before?.lanes?.[before.lanes.length - 1]?.rows?.slice(-1)[0]?.row?.slice(-1)[0];
+            const from = routes && cameFrom?.decision ? String(cameFrom.title || "").trim().slice(0, 60) : "";
+            /* A route that splits again sits in this same band under a name
+               like "No > Return it", and is not an alternative to the route it
+               came out of, so the band does not say it is. */
+            const nested = routes && lanes.some((l) => String(l.lane?.label || "").includes(" > "));
+            const centre = (k) => Math.round(BAND_PAD + k * (width + RAIL + LANE_GAP) + (width + RAIL) / 2);
+
             return (
               <div key={si} style={{ display: "flex", flexDirection: "column", marginBottom: lastStage ? 0 : 18, flexShrink: 0 }}>
+                {routes ? (
+                  <div style={{ display: "flex", position: "relative", width: contentW, height: BRANCH_H, flexShrink: 0 }}>
+                    <div style={{ position: "absolute", backgroundColor: GUIDE.decision, left: Math.round(contentW / 2) - 1, top: 0, height: BRANCH_H / 2 + 1, width: 2 }} />
+                    <div style={{ position: "absolute", backgroundColor: GUIDE.decision, left: centre(0) - 1, top: BRANCH_H / 2 - 1, width: centre(lanes.length - 1) - centre(0) + 2, height: 2 }} />
+                    {lanes.map((_, k) => (
+                      <div key={k} style={{ position: "absolute", backgroundColor: GUIDE.decision, left: centre(k) - 1, top: BRANCH_H / 2 - 1, height: BRANCH_H / 2 + 1, width: 2 }} />
+                    ))}
+                  </div>
+                ) : null}
                 <div style={{
                   display: "flex", flexDirection: "column", flexShrink: 0,
-                  border: "1px dashed " + C.bandBorder, borderRadius: 18, backgroundColor: C.band,
+                  border: `1px dashed ${routes ? "rgba(224,169,60,.4)" : C.bandBorder}`, borderRadius: 18,
+                  backgroundColor: routes ? "rgba(224,169,60,.05)" : C.band,
                   padding: BAND_PAD,
                 }}>
+                  {routes ? (
+                    <div style={{
+                      display: "flex", fontSize: 10, fontWeight: 700, letterSpacing: 1.2,
+                      textTransform: "uppercase", color: GUIDE.decision, marginBottom: 10, marginLeft: 2,
+                    }}>{`${lanes.length} routes${from ? ` from ${from}` : ""} — ${nested ? "follow the one that applies" : "one or the other"}`}</div>
+                  ) : null}
                   {row}
                 </div>
               </div>
