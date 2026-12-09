@@ -1,0 +1,240 @@
+import "server-only";
+
+/* Reading a FigJam board and turning it into a guide.
+
+   A board is shapes with words in them and arrows between them, which is the
+   same thing a guide is: cards in an order, with a decision now and then that
+   splits into answers. So the shapes become cards, the diamonds become
+   decisions, the arrows decide what follows what, and a FigJam section becomes
+   a section of the guide.
+
+   Everything here works on the file as Figma's API hands it over. Fetching is
+   one function at the bottom; the rest is arithmetic on the drawing, which is
+   what makes it testable without a board or a token. */
+
+const TEXT_TYPES = new Set(["STICKY", "SHAPE_WITH_TEXT", "TEXT"]);
+const NEAR = 420;          // how far from a card a picture may sit and still belong to it
+
+/* The board's key, from any of the addresses Figma hands out. */
+export function fileKeyFromUrl(url) {
+  const match = String(url || "").match(/figma\.com\/(?:file|board|design|proto)\/([A-Za-z0-9]+)/i);
+  return match ? match[1] : "";
+}
+
+/* Figma writes a node in an address as 1-2 and in the file as 1:2. */
+export function nodeIdFromUrl(url) {
+  const match = String(url || "").match(/[?&]node-id=([^&]+)/i);
+  if (!match) return "";
+  return decodeURIComponent(match[1]).replace(/-/g, ":");
+}
+
+const box = (node) => node?.absoluteBoundingBox || null;
+const midX = (b) => b.x + b.width / 2;
+const midY = (b) => b.y + b.height / 2;
+const inside = (b, outer) => !!b && !!outer
+  && b.x >= outer.x - 1 && b.y >= outer.y - 1
+  && b.x + b.width <= outer.x + outer.width + 1
+  && b.y + b.height <= outer.y + outer.height + 1;
+
+/* The gap between two boxes, zero when they overlap. */
+function gap(a, b) {
+  const dx = Math.max(0, Math.max(a.x - (b.x + b.width), b.x - (a.x + a.width)));
+  const dy = Math.max(0, Math.max(a.y - (b.y + b.height), b.y - (a.y + a.height)));
+  return Math.hypot(dx, dy);
+}
+
+const words = (node) => String(node?.characters ?? "").replace(/\r/g, "").trim();
+
+/* A card's words: the first line names it, the rest describes it. */
+function split(text) {
+  const lines = text.split("\n").map((line) => line.trim());
+  const first = lines.findIndex((line) => line);
+  if (first < 0) return { title: "", desc: "" };
+  return { title: lines[first].slice(0, 160), desc: lines.slice(first + 1).join("\n").trim() };
+}
+
+const hasImageFill = (node) =>
+  (Array.isArray(node?.fills) ? node.fills : []).some((fill) => fill?.type === "IMAGE" && fill?.visible !== false);
+
+/* Everything on one page of the board, sorted into the parts we use. */
+function collect(page) {
+  const cards = [];
+  const connectors = [];
+  const sections = [];
+  const pictures = [];
+
+  const walk = (node) => {
+    if (!node || node.visible === false) return;
+    if (node.type === "SECTION" && box(node)) sections.push(node);
+    else if (node.type === "CONNECTOR") connectors.push(node);
+    else if (TEXT_TYPES.has(node.type) && box(node)) cards.push(node);
+    else if (box(node) && (node.type === "IMAGE" || hasImageFill(node))) pictures.push(node);
+    for (const child of Array.isArray(node.children) ? node.children : []) walk(child);
+  };
+  walk(page);
+
+  return { cards, connectors, sections, pictures };
+}
+
+/* Which page to read: the one the address points at, else the busiest. */
+function pickPage(file, nodeId) {
+  const pages = (file?.document?.children || []).filter((p) => p.type === "CANVAS");
+  if (!pages.length) return null;
+  if (nodeId) {
+    const named = pages.find((p) => p.id === nodeId);
+    if (named) return named;
+    const holder = pages.find((p) => JSON.stringify(p).includes(`"${nodeId}"`));
+    if (holder) return holder;
+  }
+  return pages
+    .map((page) => ({ page, count: collect(page).cards.length }))
+    .sort((a, b) => b.count - a.count)[0].page;
+}
+
+/* The order to read the cards in: follow the arrows from each starting card,
+   and fall back to reading down the page for anything nothing points at. */
+function order(cards, edges) {
+  const byId = new Map(cards.map((c) => [c.id, c]));
+  const out = new Map();                 // card -> the cards it points at
+  const into = new Map();                // card -> how many point at it
+  for (const { from, to } of edges) {
+    if (!byId.has(from) || !byId.has(to) || from === to) continue;
+    if (!out.has(from)) out.set(from, []);
+    if (!out.get(from).includes(to)) out.get(from).push(to);
+    into.set(to, (into.get(to) || 0) + 1);
+  }
+  /* Answers read left to right, as they are drawn. */
+  for (const list of out.values()) {
+    list.sort((a, b) => midX(box(byId.get(a))) - midX(box(byId.get(b))));
+  }
+
+  const reading = [...cards].sort((a, b) => (midY(box(a)) - midY(box(b))) || (midX(box(a)) - midX(box(b))));
+  const roots = reading.filter((c) => !into.get(c.id));
+  const seen = new Set();
+  const rows = [];                       // each row is one or more cards side by side
+
+  const follow = (card) => {
+    if (seen.has(card.id)) return;
+    seen.add(card.id);
+    rows.push([card]);
+    const next = (out.get(card.id) || []).map((id) => byId.get(id)).filter((c) => c && !seen.has(c.id));
+    if (!next.length) return;
+    if (next.length === 1) { follow(next[0]); return; }
+    /* A split: the answers sit side by side, then each carries on below. */
+    next.forEach((c) => seen.add(c.id));
+    rows.push(next);
+    for (const c of next) {
+      for (const id of out.get(c.id) || []) {
+        const onward = byId.get(id);
+        if (onward && !seen.has(onward.id)) follow(onward);
+      }
+    }
+  };
+
+  for (const root of roots) follow(root);
+  for (const card of reading) if (!seen.has(card.id)) follow(card);   // islands, and anything in a loop
+  return { rows, out };
+}
+
+/* Turn one page of a board into the items a guide is made of. */
+export function boardToFlow(file, { nodeId = "", name = "" } = {}) {
+  const page = pickPage(file, nodeId);
+  if (!page) return { name: name || clean(file?.name) || "Imported board", items: [], pictures: [], warnings: ["That file has no pages."] };
+
+  const { cards, connectors, sections, pictures } = collect(page);
+  const warnings = [];
+  if (!cards.length) warnings.push("No stickies or shapes were found on that board.");
+
+  const edges = connectors.map((c) => ({
+    from: c?.connectorStart?.endpointNodeId || "",
+    to: c?.connectorEnd?.endpointNodeId || "",
+  })).filter((e) => e.from && e.to);
+  if (cards.length > 1 && !edges.length) warnings.push("Nothing was joined up, so the cards are in the order they are drawn.");
+
+  const { rows, out } = order(cards, edges);
+
+  /* Which section a card sits in. The smallest section that holds it wins,
+     so a section inside a section still reads correctly. */
+  const ordered = [...sections].sort((a, b) => (box(a).width * box(a).height) - (box(b).width * box(b).height));
+  const sectionOf = (node) => ordered.find((s) => inside(box(node), box(s))) || null;
+
+  /* A picture belongs to the card it sits in or nearest to. */
+  const imagesFor = new Map();           // card id -> [picture nodes]
+  for (const picture of pictures) {
+    let best = null;
+    let bestGap = NEAR;
+    for (const card of cards) {
+      const distance = gap(box(picture), box(card));
+      if (distance <= bestGap) { best = card; bestGap = distance; }
+    }
+    if (!best) { warnings.push("A picture sat too far from any card to place, so it was left out."); continue; }
+    if (!imagesFor.has(best.id)) imagesFor.set(best.id, []);
+    imagesFor.get(best.id).push(picture);
+  }
+
+  const items = [];
+  const wanted = [];                     // the pictures to fetch, with where each one goes
+  let openSection = null;
+
+  rows.forEach((row) => {
+    row.forEach((card, index) => {
+      const section = sectionOf(card);
+      if (index === 0 && (section?.id || "") !== (openSection?.id || "")) {
+        openSection = section;
+        if (section) items.push({ kind: "section", label: clean(section.name) || "Section" });
+      }
+      const { title, desc } = split(words(card));
+      const branches = (out.get(card.id) || []).length > 1;
+      const decision = card.shapeType === "DIAMOND" || branches;
+      items.push({
+        kind: "step",
+        title: title || (decision ? "Decision" : "Step"),
+        desc,
+        ...(decision ? { decision: true } : {}),
+        ...(index ? { beside: true } : {}),
+        images: [],
+      });
+      for (const picture of imagesFor.get(card.id) || []) {
+        wanted.push({ nodeId: picture.id, item: items.length - 1 });
+      }
+    });
+  });
+
+  return {
+    /* The board's own name is what the person sees on the link, so it names
+       the playbook; the page's name only stands in when there isn't one. */
+    name: name || clean(file?.name) || clean(page.name) || "Imported board",
+    items,
+    pictures: wanted,
+    warnings,
+  };
+}
+
+const clean = (value) => String(value ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
+
+/* ---- talking to Figma ---- */
+
+const api = async (path, token) => {
+  const res = await fetch(`https://api.figma.com/v1/${path}`, {
+    headers: { "X-Figma-Token": token },
+    cache: "no-store",
+  });
+  if (res.status === 403 || res.status === 401) throw new Error("That board is not reachable with the Figma token set here.");
+  if (res.status === 404) throw new Error("No board was found at that link.");
+  if (!res.ok) throw new Error(`Figma answered ${res.status}.`);
+  return res.json();
+};
+
+export const fetchBoard = (key, token) => api(`files/${encodeURIComponent(key)}`, token);
+
+/* Pictures are rendered by Figma and handed back as links that expire, which
+   is why the caller copies them somewhere of its own straight away. */
+export async function renderPictures(key, nodeIds, token) {
+  const found = {};
+  for (let i = 0; i < nodeIds.length; i += 40) {          // a batch at a time
+    const batch = nodeIds.slice(i, i + 40);
+    const body = await api(`images/${encodeURIComponent(key)}?ids=${encodeURIComponent(batch.join(","))}&format=png&scale=2`, token);
+    Object.assign(found, body?.images || {});
+  }
+  return found;
+}
