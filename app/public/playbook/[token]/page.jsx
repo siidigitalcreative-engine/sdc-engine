@@ -249,7 +249,7 @@ export default function PublicPlaybookPage() {
           {playbook.skus?.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mt-4">
               {playbook.skus.map((s) => (
-                <span key={s.sku} title={s.name || s.sku} className="rounded-full px-2.5 py-1 text-[11px] font-semibold tp-clip"
+                <span key={s.sku} title={[s.name, s.desc].filter(Boolean).join(" — ") || s.sku} className="rounded-full px-2.5 py-1 text-[11px] font-semibold tp-clip"
                   style={{ background: C.col, color: C.text2 }}>{s.sku}</span>
               ))}
             </div>
