@@ -242,6 +242,7 @@ function PlugPlayPageInner() {
   const [subDraft, setSubDraft] = useState({});
   const [drag, setDrag] = useState(null);
   const [dropAt, setDropAt] = useState(null);
+  const [routeAt, setRouteAt] = useState(null);     // id of the card a drop would branch out of
   const [saveState, setSaveState] = useState("idle");
   const [, setTick] = useState(0);
 
@@ -593,6 +594,80 @@ function PlugPlayPageInner() {
     },
     { ...blankStep(meta?.activeDept), title: name },
   ]);
+
+  /* A card becomes a route out of another: a column of its own in the band
+     under that card, opening the band if it is not there yet. The same piece
+     serves the split button and a card dropped onto a card. */
+  const placeRoute = (list, target, card, removeId) => {
+    let rest = [...list];
+    if (removeId) {
+      /* A column the card leaves behind empty goes with it, so no stray
+         heading is left standing in the band. */
+      const lanes = stagesOf({ items: list }).flatMap((stage) => stage.lanes);
+      const lane = lanes.find((l) => l.steps.some((x) => x.item.id === removeId));
+      const drops = new Set([removeId]);
+      if (lane?.section && lane.steps.length === 1) drops.add(lane.section.id);
+      rest = list.filter((x) => !drops.has(x.id));
+      /* If the heading that went was the one holding a band open, the column
+         after it takes its place rather than joining the band above. */
+      if (lane?.section && drops.has(lane.section.id) && !lane.section.alongside) {
+        const from = list.findIndex((x) => x.id === lane.section.id);
+        const follower = list.slice(from + 1).find((x) => !drops.has(x.id));
+        if (follower?.kind === "section" && follower.alongside) {
+          rest = rest.map((x) => (x.id === follower.id ? { ...x, alongside: false } : x));
+        }
+      }
+    }
+    const at = rest.findIndex((x) => x.id === target.id);
+    if (at < 0) return list;
+    const question = String(target.title || "").trim() || "This card";
+    const stages = stagesOf({ items: rest });
+    const endOf = (stage) => stage.lanes.reduce((last, lane) =>
+      Math.max(last, lane.index, ...lane.steps.map((x) => x.index)), 0);
+    const si = stages.findIndex((stage) => stage.lanes.some((lane) =>
+      lane.index === at || lane.steps.some((x) => x.index === at)));
+    if (si < 0) return list;
+    /* The band under this card, if it already has one: every column in it is
+       named for this card, which is what makes it this card's band. */
+    const below = stages[si + 1];
+    const already = !!below && below.lanes.length > 0
+      && below.lanes.every((lane) => String(lane.section?.label || "").startsWith(`${question} > `));
+    const name = String(card.title || "").trim() || "Route";
+    const section = {
+      kind: "section", id: newId("sec"), label: `${question} > ${name}`.slice(0, 80),
+      dept: card.dept || meta?.activeDept || "", ...(already ? { alongside: true } : {}),
+    };
+    const next = rest.map((x) => (x.id === target.id ? { ...x, decision: true } : x));
+    const placed = { ...card };
+    delete placed.beside;                 // a route is a column, not a card in a row
+    next.splice((already ? endOf(below) : endOf(stages[si])) + 1, 0, section, placed);
+    return next;
+  };
+
+  /* Dropped onto a card rather than between cards: whatever was dragged
+     becomes a route out of that card. */
+  const dropRoute = (target) => {
+    const d = drag;
+    setDrag(null); setDropAt(null); setBesideAt(null); setRouteAt(null);
+    if (!d || !target) return;
+    if (d.kind === "plug") {
+      const tpl = libs[d.dept]?.templates.find((t) => t.id === d.id);
+      if (!tpl) return;
+      setItems((list) => placeRoute(list, target, stepFromPlug(tpl, d.dept), null),
+        { verb: "plugged in as a route of", subject: target.title, kind: "plug" });
+      return;
+    }
+    if (d.kind === "blank") {
+      setItems((list) => placeRoute(list, target, { ...blankStep(d.dept), title: "Route" }, null),
+        { verb: "added a route out of", subject: target.title, kind: "edit" });
+      return;
+    }
+    if (d.kind !== "item" || d.id === target.id) return;
+    const moving = flow?.items.find((x) => x.id === d.id);
+    if (!moving || moving.kind !== "step") return;
+    setItems((list) => placeRoute(list, target, moving, moving.id),
+      { verb: "made a route out of", subject: target.title, kind: "edit" });
+  };
 
   /* A card splits into routes: a band of its own, below the band this card is
      in, so a route inside a route inside a route keeps working. */
@@ -1150,6 +1225,7 @@ function PlugPlayPageInner() {
           {view === "flow" && flow && (
             <FlowCanvas {...{ flow, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
               drag, setDrag, dropAt, dropStyle, besideAt, setBesideAt, dropBeside, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
+              routeAt, setRouteAt, dropRoute, addRoutes, addRouteLane,
               setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
               toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta,
               collapsed, toggleCollapsed, setPinModal, setAccessModal, sectionBusy }} />
@@ -1686,6 +1762,7 @@ function PlugsPage({ meta, tplDept, setTplDept, lib, tplFilter, setTplFilter, ty
 
 function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
   drag, setDrag, dropAt, dropStyle, besideAt, setBesideAt, dropBeside, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
+  routeAt, setRouteAt, dropRoute, addRoutes, addRouteLane,
   setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
   toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta,
   collapsed, toggleCollapsed, setPinModal, setAccessModal, sectionBusy }) {
@@ -1949,11 +2026,35 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
       return (
         <div key={item.id} data-idx={i} className="flex gap-3.5">
           <div className="flex-1 min-w-0 pb-0.5">
+            {/* Dropped onto this card, the thing being dragged becomes a
+                route out of it, which is how a branch is drawn by hand. */}
             <div draggable
               onDragStart={(e) => { if (e.target.closest("input,select,textarea,a,button,[data-detail]")) { e.preventDefault(); return; } setDrag({ kind: "item", id: item.id }); }}
-              onDragEnd={() => setDrag(null)}
+              onDragEnd={() => { setDrag(null); setRouteAt(null); }}
+              onDragOver={(e) => {
+                if (!drag || (drag.kind === "item" && drag.id === item.id)) return;
+                e.preventDefault(); e.stopPropagation();
+                e.dataTransfer.dropEffect = drag.kind === "item" ? "move" : "copy";
+                if (routeAt !== item.id) setRouteAt(item.id);
+              }}
+              onDragLeave={() => setRouteAt((v) => (v === item.id ? null : v))}
+              onDrop={(e) => {
+                if (!drag || (drag.kind === "item" && drag.id === item.id)) return;
+                e.preventDefault(); e.stopPropagation(); dropRoute(item);
+              }}
               className="tp-card rounded-2xl px-4 py-3.5 group"
-              style={{ ...panel, opacity: drag?.id === item.id ? 0.35 : 1, ...(decision ? { border: "1px dashed #E0A93C", background: "rgba(224,169,60,0.06)" } : {}) }}>
+              style={{
+                ...panel, opacity: drag?.id === item.id ? 0.35 : 1,
+                ...(decision ? { border: "1px dashed #E0A93C", background: "rgba(224,169,60,0.06)" } : {}),
+                ...(routeAt === item.id
+                  ? { border: "2px solid #E0A93C", background: "rgba(224,169,60,.16)" }
+                  : {}),
+              }}>
+              {routeAt === item.id && (
+                <p className="text-[11px] font-bold uppercase tracking-wider mb-1.5" style={{ color: "#E0A93C" }}>
+                  Drop to make a route out of this card
+                </p>
+              )}
 
               <div className="flex items-center gap-2">
                 <span className="shrink-0" style={{ color: "var(--faint)", cursor: "grab" }}><GripVertical size={16} /></span>
