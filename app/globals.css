@@ -110,6 +110,8 @@ select:not(.appearance-none) {
    notice once and then cannot stop noticing. */
 @media (min-width: 761px) {
   .tp-fan > .tp-fan-cell:first-child { flex-basis: 44px; }
+  /* A guide has no rail, so every cell in the row is an equal share. */
+  .tp-fan.tp-norail > .tp-fan-cell:first-child { flex-basis: 0; }
 }
 
 @media (max-width: 760px) {
@@ -117,6 +119,7 @@ select:not(.appearance-none) {
      each other, so the spacing reads evenly either way. */
   .tp-fan { flex-direction: column; gap: 18px; }
   .tp-fan > .tp-fan-cell + .tp-fan-cell { padding-left: 44px; }
+  .tp-fan.tp-norail > .tp-fan-cell + .tp-fan-cell { padding-left: 0; }
 }
 
 /* Nothing inside a card may push past its edge. Chips and labels that must
@@ -140,3 +143,8 @@ select:not(.appearance-none) {
   .tp-branch > .tp-branch-fan { display: none; }
   .tp-branch > .tp-branch-trunk { left: 15px !important; height: 100% !important; }
 }
+
+/* A saved SKU's boxes look like plain text until they are pointed at, so the
+   list still reads as a list rather than a form. */
+.tp-skurow input:hover { border-color: var(--border) !important; }
+.tp-skurow input:focus { border-color: var(--accent, #F0784B) !important; background: var(--col) !important; }
