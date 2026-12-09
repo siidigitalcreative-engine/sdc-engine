@@ -110,17 +110,31 @@ function pickPage(file, nodeId) {
    answers go nowhere stays one row of cards instead, so a plain yes/no keeps
    the connector drawn under it rather than becoming two empty lanes.
 
+   A route that splits again adds its answers to the same band, so two routes
+   with another two inside one of them come out as four columns, each named
+   after the way through it: "Yes", "No", "No > Return it", "No > Keep it".
+   Nothing is drawn twice: the route that splits ends at its own question and
+   its answers carry on beside it.
+
    Where the routes meet again — a card several arrows point at — the lanes
-   close and the guide carries on in one column. */
-function plan(cards, edges) {
+   close and the guide carries on in one column. A route can also meet itself
+   again before that: two answers inside it joining back up while the other
+   routes carry on. That one belongs to the route, so the route continues in a
+   column of its own, and only the meeting everything feeds closes the band.
+   Which is which is settled by where the arrows into the card come from, not
+   by the order the board is walked in. */
+const MAX_LANES = 8;             // columns in one band before it reads as a row
+
+function plan(cards, edges, warnings = []) {
   const byId = new Map(cards.map((c) => [c.id, c]));
   const out = new Map();
-  const into = new Map();
+  const into = new Map();                 // what points at a card, by id
   for (const { from, to } of edges) {
     if (!byId.has(from) || !byId.has(to) || from === to) continue;
     if (!out.has(from)) out.set(from, []);
     if (!out.get(from).includes(to)) out.get(from).push(to);
-    into.set(to, (into.get(to) || 0) + 1);
+    if (!into.has(to)) into.set(to, []);
+    if (!into.get(to).includes(from)) into.get(to).push(from);
   }
   for (const list of out.values()) {
     list.sort((a, b) => midX(box(byId.get(a))) - midX(box(byId.get(b))));
@@ -131,28 +145,48 @@ function plan(cards, edges) {
   const steps = [];                       // what the guide is made of, in order
 
   const nextOf = (card) => (out.get(card.id) || []).map((id) => byId.get(id)).filter(Boolean);
-  const meets = (card) => (into.get(card.id) || 0) > 1;     // several arrows point at it
+  const meets = (card) => (into.get(card.id) || []).length > 1;   // several arrows point at it
+
+  /* Everything the arrows can reach from a card. A route's own stretch of the
+     board, which is how a meeting inside it is told from the one that ends the
+     whole band: the band's meeting is fed from outside the route as well. */
+  const reach = (start) => {
+    const found = new Set([start.id]);
+    const queue = [start.id];
+    while (queue.length) {
+      for (const to of out.get(queue.pop()) || []) {
+        if (!found.has(to)) { found.add(to); queue.push(to); }
+      }
+    }
+    return found;
+  };
+  const ours = (node, scope) => !!scope && (into.get(node.id) || []).every((id) => scope.has(id));
 
   const card = (node, { beside = false, decision = false } = {}) => {
     steps.push({ node, beside, decision: decision || node.shapeType === "DIAMOND" });
   };
   let banded = false;                     // a band of lanes is open
+  let lanesOpen = 0;                      // columns in the band being built
   const heading = (label, alongside) => {
     steps.push({ heading: label, alongside });
     banded = !!alongside;                 // a plain heading closes the band
+    lanesOpen = alongside ? lanesOpen + 1 : 1;
   };
 
   /* One column of cards, stopping where the routes meet again. Returns the
      card they meet at, so the caller can carry on from there.
 
-     Lanes only open at the top level: a guide is stages, then lanes, then
-     rows, with nowhere to put a lane inside a lane. A split further in reads
-     as a row of answers with their chains following on in the same lane. */
-  const run = (from, { lane = false, depth = 0 } = {}) => {
+     A split inside a route opens its answers as further columns of the same
+     band, since a guide has stages, then lanes, then rows, and no room for a
+     lane inside a lane. Once the band is as wide as it can be read, a split
+     reads as a row of answers with their chains following on underneath. */
+  const run = (from, { lane = false, depth = 0, label = "", scope = null } = {}) => {
     let here = from;
     let join = null;
+    let resumed = false;                  // carrying on past this route's own meeting
     while (here && !seen.has(here.id)) {
-      if (lane && here !== from && meets(here)) { join = here; break; }
+      if (lane && here !== from && !resumed && meets(here)) { join = here; break; }
+      resumed = false;
       seen.add(here.id);
       const next = nextOf(here).filter((c) => !seen.has(c.id));
       const branching = next.length > 1;
@@ -164,15 +198,22 @@ function plan(cards, edges) {
          there is still room for lanes. Otherwise the answers read as one row
          and their chains follow underneath. */
       const carries = next.some((c) => nextOf(c).some((onward) => !seen.has(onward.id)));
-      if (!carries || depth > 0) {
+      const room = (depth === 0 ? next.length : lanesOpen + next.length) <= MAX_LANES;
+      if (carries && !room) {
+        warnings.push("A question inside a route split further than fits side by side, so its answers are drawn as a row.");
+      }
+      if (!carries || !room) {
         next.forEach((answer, i) => { seen.add(answer.id); card(answer, { beside: i > 0 }); });
         let meeting = null;
         for (const answer of next) {
           for (const onward of nextOf(answer).filter((c) => !seen.has(c.id))) {
-            const end = run(onward, { lane, depth });
+            const end = run(onward, { lane, depth, label, scope });
             if (end && !meeting) meeting = end;
           }
         }
+        /* The row's own meeting carries on here; the band's is handed up. */
+        if (meeting && lane && !ours(meeting, scope)) { join = meeting; break; }
+        resumed = !!meeting;
         here = meeting;
         continue;
       }
@@ -180,10 +221,32 @@ function plan(cards, edges) {
       const after = clean(split(words(here)).title) || "the decision";
       let meeting = null;
       next.forEach((answer, i) => {
-        heading(clean(split(words(answer)).title) || `Answer ${i + 1}`, i > 0);
-        const end = run(answer, { lane: true, depth: depth + 1 });
+        const name = clean(split(words(answer)).title) || `Answer ${i + 1}`;
+        /* The name carries the way in, so a column deeper in the board still
+           says which answers led to it. */
+        const route = (label ? `${label} > ${name}` : name).slice(0, 80);
+        heading(route, depth > 0 || i > 0);
+        const end = run(answer, { lane: true, depth: depth + 1, label: route, scope: reach(answer) });
         if (end && !meeting) meeting = end;
       });
+      /* Where the answers inside a route meet again and nothing outside the
+         route feeds that card, the route carries on in a column of its own
+         rather than inside one of its answers. A meeting the other routes feed
+         too is the band's, so it is handed up to close the band once. */
+      if (depth > 0) {
+        if (!meeting) return null;
+        if (!ours(meeting, scope)) { join = meeting; break; }
+        /* Named for the route it carries on, unless the question it came out
+           of is the route itself, which would read as "No after No". */
+        const tail = label ? label.split(" > ").pop() : "";
+        const carryOn = tail.toLowerCase() === after.toLowerCase()
+          ? `${label} continued`
+          : `${label ? `${label} ` : ""}after ${after}`;
+        heading(carryOn.slice(0, 80), true);
+        resumed = true;
+        here = meeting;
+        continue;
+      }
       if (meeting) {
         heading(`After ${after}`, false);
         here = meeting;
@@ -235,7 +298,7 @@ export function boardToFlow(file, { nodeId = "", name = "" } = {}) {
   })).filter((e) => e.from && e.to);
   if (cards.length > 1 && !edges.length) warnings.push("Nothing was joined up, so the cards are in the order they are drawn.");
 
-  const planned = plan(cards, edges);
+  const planned = plan(cards, edges, warnings);
 
   /* Which section a card sits in. The smallest section that holds it wins,
      so a section inside a section still reads correctly. */
@@ -312,7 +375,7 @@ export function boardToFlow(file, { nodeId = "", name = "" } = {}) {
     name: name || (area === page ? "" : clean(area.name)) || clean(file?.name) || clean(page.name) || "Imported board",
     items,
     pictures: wanted,
-    warnings,
+    warnings: [...new Set(warnings)],      // the same thing twice helps nobody
   };
 }
 
