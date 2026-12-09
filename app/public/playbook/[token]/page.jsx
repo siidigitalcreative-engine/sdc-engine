@@ -264,6 +264,10 @@ export default function PublicPlaybookPage() {
 
         {playbook.stages.map((stage, si) => {
           const fanned = stage.lanes.length > 1;
+          /* A guide's band holds the routes out of one question. The connector
+             above says they belong together, so there is no box, no heading
+             line, and no lane title: each column starts at its first card. */
+          const routeBand = playbook.type === "guide" && fanned;
           const lanes = (
             <div style={fanned ? { display: "flex", gap: 14, alignItems: "flex-start", overflowX: "auto" } : undefined}>
               {stage.lanes.map((lane, li) => {
@@ -274,14 +278,14 @@ export default function PublicPlaybookPage() {
                 const after = playbook.stages.some((st, i) => i > si && st.lanes.some((l) => l.rows?.length))
                   || stage.lanes.some((l, i) => i > li && l.rows?.length)
                   || !!lane.rows?.length;
-                const railThrough = !fanned && before && after ? (
+                const railThrough = playbook.type !== "guide" && !fanned && before && after ? (
                   <span aria-hidden="true" style={{
                     position: "absolute", left: 14, top: 0, bottom: 0, width: 2, background: C.grid,
                   }} />
                 ) : null;
                 return (
                 <div key={li} style={fanned ? { flex: "1 1 0", minWidth: 300 } : undefined}>
-                  {lane.label && (
+                  {lane.label && !routeBand && (
                     <div className="flex items-center gap-3 pt-4 pb-3 relative" style={{ paddingLeft: 38 }}>
                       {railThrough}
                       {lane.color && <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: lane.color }} />}
@@ -313,10 +317,10 @@ export default function PublicPlaybookPage() {
                     const branches = guide && row.length === 1 && !!row[0]?.decision && nextRow.length > 1;
                     const alternatives = guide && row.length > 1 && prevRow.length === 1 && !!prevRow[0]?.decision;
                     const cards = (
-                      <div className="tp-fan" style={{ marginBottom: 0 }}>
+                      <div className={guide ? "tp-fan tp-norail" : "tp-fan"} style={{ marginBottom: 0 }}>
                         {row.map((step, k) => (
                           <div key={k} className="tp-fan-cell" style={{ display: "flex", gap: 14 }}>
-                            {k === 0 ? <Marker step={step} trails={!last} /> : null}
+                            {k === 0 && !step.guide ? <Marker step={step} trails={!last} /> : null}
                             <div className="flex-1 min-w-0">
                               {!playbook.hideDates && step.when && !step.guide && (
                                 <p className="text-[11px] font-medium mb-1.5" style={{ color: C.muted }}>
@@ -336,7 +340,7 @@ export default function PublicPlaybookPage() {
                         {/* the connector below a decision already fills the gap */}
                         {ri > 0 && !alternatives && <div aria-hidden="true" style={{ height: ROW_GAP }} />}
                         {cards}
-                        {branches && <BranchConnector count={nextRow.length} />}
+                        {branches && <BranchConnector count={nextRow.length} rail={0} />}
                       </div>
                     );
                   })}
@@ -346,30 +350,14 @@ export default function PublicPlaybookPage() {
             </div>
           );
 
-          /* In a guide the lanes are the routes out of the decision above, so
-             the band says so and takes the decision's colour. */
-          const before = playbook.stages[si - 1];
-          const cameFrom = before?.lanes?.[before.lanes.length - 1]?.rows?.slice(-1)[0]?.slice(-1)[0];
-          const routes = playbook.type === "guide" && fanned;
-          /* An imported band carries the question it came out of; anything
-             else falls back to the card just above it. */
-          const from = !routes ? "" : (stage.routeFrom || (cameFrom?.decision ? cameFrom.title : ""));
-
           if (!fanned) return <div key={si}>{lanes}</div>;
           return (
             <div key={si} className="mb-2">
-              {routes && <BranchConnector count={stage.lanes.length} gap={14} pad={10} rail={0} />}
-              {/* Routes are not boxed: the connector above already says they
-                  belong together. Work running at the same time still is. */}
-              <div className="rounded-2xl p-2.5"
-                style={routes
+              {routeBand && <BranchConnector count={stage.lanes.length} gap={14} pad={0} rail={0} />}
+              <div className={routeBand ? undefined : "rounded-2xl p-2.5"}
+                style={routeBand
                   ? undefined
                   : { border: "1px dashed rgba(229,62,48,.3)", background: "rgba(229,62,48,.035)" }}>
-                {routes && (
-                  <p className="text-[10px] font-bold uppercase tracking-wider mb-2 ml-0.5" style={{ color: BRANCH }}>
-                    {stage.lanes.length} routes{from ? ` from ${from}` : ""} — one or the other
-                  </p>
-                )}
                 {lanes}
               </div>
             </div>
