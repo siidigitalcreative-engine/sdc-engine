@@ -750,13 +750,30 @@ export function buildPlaybookImage(payload = {}) {
             const routes = stageLayout.routes;
             const pad = stageLayout.pad;
             const centre = (k) => Math.round(pad + k * (width + RAIL_W + LANE_GAP) + (width + RAIL_W) / 2);
+            /* The stem comes down the middle, unless the question sits in a
+               column of the band above: then it comes down that column, so the
+               routes read as coming out of that card. */
+            const stemAt = (() => {
+              const asked = String(stageLayout.stage?.routeFrom || "").trim();
+              const previous = stageLayouts[si - 1];
+              if (!asked || !previous?.fanned) return Math.round(contentW / 2);
+              const k = previous.lanes.findIndex((l) => {
+                const lastRow = l.rows[l.rows.length - 1];
+                const lastStep = lastRow?.row[lastRow.row.length - 1];
+                return String(lastStep?.title || "").trim() === asked;
+              });
+              if (k < 0) return Math.round(contentW / 2);
+              return Math.round(previous.pad + k * (previous.width + RAIL_W + LANE_GAP) + (previous.width + RAIL_W) / 2);
+            })();
+            const barLeft = Math.min(centre(0), stemAt);
+            const barRight = Math.max(centre(lanes.length - 1), stemAt);
 
             return (
               <div key={si} style={{ display: "flex", flexDirection: "column", marginBottom: lastStage ? 0 : 18, flexShrink: 0 }}>
                 {routes ? (
                   <div style={{ display: "flex", position: "relative", width: contentW, height: BRANCH_H, flexShrink: 0 }}>
-                    <div style={{ position: "absolute", backgroundColor: GUIDE.decision, left: Math.round(contentW / 2) - 1, top: 0, height: BRANCH_H / 2 + 1, width: 2 }} />
-                    <div style={{ position: "absolute", backgroundColor: GUIDE.decision, left: centre(0) - 1, top: BRANCH_H / 2 - 1, width: centre(lanes.length - 1) - centre(0) + 2, height: 2 }} />
+                    <div style={{ position: "absolute", backgroundColor: GUIDE.decision, left: stemAt - 1, top: 0, height: BRANCH_H / 2 + 1, width: 2 }} />
+                    <div style={{ position: "absolute", backgroundColor: GUIDE.decision, left: barLeft - 1, top: BRANCH_H / 2 - 1, width: barRight - barLeft + 2, height: 2 }} />
                     {lanes.map((_, k) => (
                       <div key={k} style={{ position: "absolute", backgroundColor: GUIDE.decision, left: centre(k) - 1, top: BRANCH_H / 2 - 1, height: BRANCH_H / 2 + 1, width: 2 }} />
                     ))}
