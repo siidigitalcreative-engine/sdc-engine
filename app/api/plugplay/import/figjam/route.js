@@ -102,6 +102,12 @@ export async function POST(request) {
     }, 201);
   } catch (error) {
     console.error("POST /api/plugplay/import/figjam", error);
-    return json({ error: error?.message || "That board could not be read." }, 500);
+    /* Figma's own refusals are passed through with their status, so the
+       browser console says the same thing the screen does. */
+    const status = Number(error?.status);
+    return json(
+      { error: error?.message || "That board could not be read." },
+      status >= 400 && status < 600 ? status : 500,
+    );
   }
 }
