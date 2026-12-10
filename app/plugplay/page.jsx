@@ -10,7 +10,7 @@ import {
 import { bandRoute, laneName, rowsOf, scheduleItems, stagesOf, upcomingHolidays } from "../lib/work-calendar";
 import { itemsFromGraph, linksFromItems, livingLinks } from "../lib/flow-graph";
 import GuideBoard from "../GuideBoard";
-import { CARD_W, allPlaced, guessHeight, placeCards } from "../lib/guide-board";
+import { CARD_W, PIC_MAX_H, allPlaced, guessHeight, placeCards } from "../lib/guide-board";
 import { normalizeTools, toolIcon, toolNameFrom, withScheme } from "../lib/tool-links";
 import { upload as uploadToBlob } from "@vercel/blob/client";
 import { useLarkSend } from "../LarkSend";
@@ -1238,7 +1238,10 @@ function PlugPlayPageInner() {
                    fetches them before anything is drawn. */
                 ...(flow.type === "guide" ? {
                   guide: true, decision: !!item.decision, notes: item.notes || "",
-                  images: (item.images || []).map((im) => ({ url: im.url, caption: im.caption || "" })),
+                  images: (item.images || []).map((im) => ({
+                    url: im.url, caption: im.caption || "",
+                    ...(im.w && im.h ? { w: im.w, h: im.h } : {}),
+                  })),
                   links: (item.links || []).map((l) => ({ label: l.label, url: l.url })),
                 } : {}),
                 priority: item.priority,
@@ -1942,10 +1945,10 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
   const boardCard = (step) => {
     const dp = deptById[step.dept];
     const accent = step.decision ? "#E0A93C" : (dp?.color || "var(--text-2)");
-    const pictures = (step.images || []).length;
+    const pics = step.images || [];
     return (
       <div className="tp-card rounded-2xl px-3.5 py-3 group" style={{
-        ...panel, height: "100%", overflow: "hidden",
+        ...panel,
         ...(step.decision ? { border: "1px dashed #E0A93C", background: "rgba(224,169,60,0.06)" } : {}),
       }}>
         <div className="flex items-center gap-2 mb-1.5">
@@ -1960,15 +1963,30 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
               className="tp-ib h-6 w-6 flex items-center justify-center rounded-lg" style={{ color: "#E5536E" }}><Trash2 size={13} /></button>
           </span>
         </div>
-        <p className="text-[14px] font-semibold leading-snug" style={{ color: "var(--text)" }}>{step.title}</p>
+        {/* The whole title, wrapped onto as many lines as it takes. A word with
+            no spaces in it breaks rather than running out of the card. */}
+        <p className="text-[14px] font-semibold leading-snug"
+          style={{ color: "var(--text)", overflowWrap: "anywhere", wordBreak: "break-word" }}>{step.title}</p>
         {step.desc && (
-          <p className="text-[12px] leading-snug mt-1" style={{ color: "var(--text-2)" }}>
-            {step.desc.length > 110 ? `${step.desc.slice(0, 110)}…` : step.desc}
-          </p>
+          <p className="text-[12px] leading-snug mt-1" style={{
+            color: "var(--text-2)", overflowWrap: "anywhere",
+            display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden",
+          }}>{step.desc}</p>
         )}
-        {(pictures || step.tools?.length || step.subtasks?.length) ? (
+        {/* The first picture, the width of the card and as tall as its own
+            proportions make it. The rest are counted on top of it. */}
+        {pics[0]?.url ? (
+          <div className="relative mt-2 rounded-xl overflow-hidden" style={{ background: "var(--col)", maxHeight: PIC_MAX_H }}>
+            <img src={pics[0].url} alt={pics[0].caption || ""} draggable={false}
+              style={{ display: "block", width: "100%", height: "auto", maxHeight: PIC_MAX_H, objectFit: "contain" }} />
+            {pics.length > 1 ? (
+              <span className="absolute right-1.5 bottom-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-bold"
+                style={{ background: "rgba(0,0,0,.62)", color: "#fff" }}>+{pics.length - 1}</span>
+            ) : null}
+          </div>
+        ) : null}
+        {(step.tools?.length || step.subtasks?.length) ? (
           <div className="flex items-center gap-3 mt-2 text-[11px]" style={{ color: "var(--muted)" }}>
-            {pictures ? <span className="flex items-center gap-1"><ImageIcon size={12} /> {pictures}</span> : null}
             {step.tools?.length ? <span className="flex items-center gap-1"><Link2 size={12} /> {step.tools.length}</span> : null}
             {step.subtasks?.length ? <span className="flex items-center gap-1"><Check size={12} /> {step.subtasks.length}</span> : null}
           </div>
@@ -2821,6 +2839,19 @@ function StepModal({ guide, data, departments, libs, loadLibrary, statuses, peop
   const [uploading, setUploading] = useState(0);
   const [imgErr, setImgErr] = useState("");
 
+  /* How wide and how tall a picture actually is, read in the browser from the
+     file itself. A picture that cannot be read comes back with nothing, and
+     the card falls back to a sensible shape. */
+  const imageShape = (file) => new Promise((done) => {
+    const src = URL.createObjectURL(file);
+    const img = new window.Image();
+    const give = (out) => { URL.revokeObjectURL(src); done(out); };
+    img.onload = () => give(img.naturalWidth && img.naturalHeight
+      ? { w: img.naturalWidth, h: img.naturalHeight } : {});
+    img.onerror = () => give({});
+    img.src = src;
+  });
+
   /* Straight from the browser to Blob storage, the same way task attachments
      go, so a screenshot of any size never passes through this server. */
   const addImages = async (fileList) => {
@@ -2837,7 +2868,12 @@ function StepModal({ guide, data, departments, libs, loadLibrary, statuses, peop
           access: "private", handleUploadUrl: "/api/upload-token", contentType: file.type || undefined,
         });
         const url = `${window.location.origin}/api/attachments/${blob.pathname}`;
-        setStep((s) => ({ ...s, images: [...(s.images || []), { url, caption: "" }].slice(0, 12) }));
+        /* The picture's own proportions, read from the file before it is let
+           go of. The card is drawn to them, so a board opens with its cards
+           already the right height rather than settling once the pictures
+           arrive. */
+        const shape = await imageShape(file);
+        setStep((s) => ({ ...s, images: [...(s.images || []), { url, caption: "", ...shape }].slice(0, 12) }));
       } catch (e) { setImgErr(e?.message || "That image could not be uploaded."); }
       setUploading((n) => n - 1);
     }
