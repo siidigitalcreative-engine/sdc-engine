@@ -167,13 +167,14 @@ export function boardBounds(steps, sizes = {}) {
    rectangle, so the same numbers draw it on screen and in the picture. */
 const TURN = 30;                      // how far under a card its lines turn
 
-/* The head of an arrow, as one solid triangle rather than two strokes laid
-   across each other, which left a notch at the tip and a stub of line showing
-   through it. Drawn from the same picture on the board and in the exported
-   image, so the two cannot drift apart. */
+/* The head of an arrow: one solid triangle rather than two strokes laid across
+   each other, which left a notch at the tip and a stub of line showing through
+   it. The board draws it from an element's own borders, which needs nothing to
+   load; the exported picture cannot do that, so it uses the same triangle as a
+   small drawing of its own, at the same size. */
 export const ARROW_W = 11;
 export const ARROW_H = 9;
-export const arrowHead = (colour) => `data:image/svg+xml;utf8,${encodeURIComponent(
+export const arrowHead = (colour) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="${ARROW_W}" height="${ARROW_H}" viewBox="0 0 ${ARROW_W} ${ARROW_H}">`
   + `<path d="M0 0 L${ARROW_W / 2} ${ARROW_H} L${ARROW_W} 0 Z" fill="${colour}"/></svg>`
 )}`;
