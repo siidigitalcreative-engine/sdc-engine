@@ -1,5 +1,7 @@
 import "server-only";
 
+import { arrange } from "./flow-graph";
+
 /* Reading a FigJam board and turning it into a guide.
 
    A board is shapes with words in them and arrows between them, which is the
@@ -102,144 +104,19 @@ function pickPage(file, nodeId) {
     .sort((a, b) => b.count - a.count)[0].page;
 }
 
-/* Reading the drawing in order.
-
-   A chain of arrows is a column of cards. Where a card splits, the answers
-   become lanes that sit side by side, each carrying its own chain, which is
-   how the board draws a question with two ways out of it.
-
-   A question inside one of those answers gets a band of its own, below, rather
-   than more columns in the band above. That keeps the board's shape: A splits
-   into A1 and A2, then A2 splits into A2A and A2B, then A2B splits again, each
-   split read in turn instead of a dozen columns fighting for the width. Every
-   lane is named "<question> > <answer>", so a band can say which question it
-   came out of and each column says which answer it is.
-
-   A split whose answers go nowhere stays one row of cards, so a plain yes/no
-   keeps the connector drawn under it rather than becoming two empty lanes.
-
-   Where the routes meet again — a card several arrows point at — the lanes
-   close and the guide carries on in one column under the band. */
-const MAX_LANES = 6;             // answers to one question before it reads as a row
-
+/* Reading the drawing in order: the same reader the board itself uses, told
+   how to read a FigJam node. Cards are taken in reading order down the page,
+   and the answers to a question left to right, which is how the board is laid
+   out by the person who drew it. */
 function plan(cards, edges, warnings = []) {
-  const byId = new Map(cards.map((c) => [c.id, c]));
-  const out = new Map();
-  const into = new Map();                 // what points at a card, by id
-  for (const { from, to } of edges) {
-    if (!byId.has(from) || !byId.has(to) || from === to) continue;
-    if (!out.has(from)) out.set(from, []);
-    if (!out.get(from).includes(to)) out.get(from).push(to);
-    if (!into.has(to)) into.set(to, []);
-    if (!into.get(to).includes(from)) into.get(to).push(from);
-  }
-  for (const list of out.values()) {
-    list.sort((a, b) => midX(box(byId.get(a))) - midX(box(byId.get(b))));
-  }
-
-  const reading = [...cards].sort((a, b) => (midY(box(a)) - midY(box(b))) || (midX(box(a)) - midX(box(b))));
-  const seen = new Set();
-  const steps = [];                       // what the guide is made of, in order
-
-  const nextOf = (card) => (out.get(card.id) || []).map((id) => byId.get(id)).filter(Boolean);
-  const meets = (card) => (into.get(card.id) || []).length > 1;   // several arrows point at it
-  const titleOf = (node) => clean(split(words(node)).title);
-
-  const card = (node, { beside = false, decision = false } = {}) => {
-    steps.push({ node, beside, decision: decision || node.shapeType === "DIAMOND" });
-  };
-  let banded = false;                     // a band of lanes is open
-  const heading = (label, alongside) => {
-    steps.push({ heading: label, alongside });
-    banded = !!alongside;                 // a plain heading closes the band
-  };
-
-  /* Questions waiting for a band of their own, in the order the board reaches
-     them. Draining this after each band is what puts a split inside a route
-     below the band it belongs to rather than beside it. */
-  const waiting = [];
-
-  /* One column of cards, stopping where the routes meet again. Returns the
-     card they meet at, so the caller can carry on from there. A question with
-     answers that carry on ends the column and joins the queue. */
-  const run = (from, { lane = false } = {}) => {
-    let here = from;
-    let join = null;
-    while (here && !seen.has(here.id)) {
-      if (lane && here !== from && meets(here)) { join = here; break; }
-      seen.add(here.id);
-      const next = nextOf(here).filter((c) => !seen.has(c.id));
-      const branching = next.length > 1;
-      card(here, { decision: branching });
-
-      if (!branching) { here = next[0] || null; continue; }
-
-      /* Answers that go nowhere, or too many to read side by side, are drawn
-         as one row under the question with their chains following on. */
-      const carries = next.some((c) => nextOf(c).some((onward) => !seen.has(onward.id)));
-      const room = next.length <= MAX_LANES;
-      if (carries && !room) {
-        warnings.push(`"${titleOf(here) || "A question"}" has more answers than fit side by side, so they are drawn as a row.`);
-      }
-      if (!carries || !room) {
-        next.forEach((answer, i) => { seen.add(answer.id); card(answer, { beside: i > 0 }); });
-        let meeting = null;
-        for (const answer of next) {
-          for (const onward of nextOf(answer).filter((c) => !seen.has(c.id))) {
-            const end = run(onward, { lane });
-            if (end && !meeting) meeting = end;
-          }
-        }
-        if (meeting && lane) { join = meeting; break; }
-        here = meeting;
-        continue;
-      }
-
-      waiting.push({ question: titleOf(here) || "the decision", answers: next });
-      break;
-    }
-    return join;
-  };
-
-  /* One question drawn as a band: a lane per answer, and the card they all
-     lead back to, if there is one, in a column under them. */
-  const band = ({ question, answers }) => {
-    let opened = 0;
-    let meeting = null;
-    answers.forEach((answer, i) => {
-      if (seen.has(answer.id)) return;
-      const name = titleOf(answer) || `Answer ${i + 1}`;
-      heading(`${question} > ${name}`.slice(0, 80), opened > 0);
-      opened += 1;
-      const end = run(answer, { lane: true });
-      if (end && !meeting) meeting = end;
-    });
-    if (!opened) return;
-    /* The questions inside these routes are drawn first, each under the route
-       it belongs to, and only then the card they all lead back to. */
-    drain();
-    if (meeting && !seen.has(meeting.id)) {
-      heading(`After ${question}`, false);
-      run(meeting);
-      drain();
-    }
-  };
-
-  const drain = () => { while (waiting.length) band(waiting.shift()); };
-
-  /* Whatever comes next after a band of lanes starts a column of its own,
-     rather than dropping into whichever lane happened to be last. */
-  const start = (from) => {
-    if (seen.has(from.id)) return;
-    if (banded) heading("Also on this board", false);
-    run(from);
-    drain();
-  };
-
-  const roots = reading.filter((c) => !(into.get(c.id) || []).length);
-  for (const root of roots) start(root);
-  for (const card of reading) start(card);          // islands, and anything in a loop
-  return steps;
+  const place = new Map(cards.map((c) => [c.id, c]));
+  return arrange(cards, edges, {
+    titleOf: (node) => clean(split(words(node)).title),
+    decisionOf: (node) => node.shapeType === "DIAMOND",
+    siblingKey: (node) => midX(box(node)),
+    readingKey: (node) => midY(box(node)) * 100000 + midX(box(node)),
+    warnings,
+  }).map((entry) => (entry.heading !== undefined ? entry : { ...entry, node: place.get(entry.node.id) || entry.node }));
 }
 
 /* Turn one page of a board into the items a guide is made of. */
@@ -292,6 +169,7 @@ export function boardToFlow(file, { nodeId = "", name = "" } = {}) {
 
   const items = [];
   const wanted = [];                     // the pictures to fetch, with where each one goes
+  const landed = new Map();              // board node id -> where its card went
   let openSection = null;
   let inLanes = false;
 
@@ -325,8 +203,11 @@ export function boardToFlow(file, { nodeId = "", name = "" } = {}) {
       ...(entry.beside ? { beside: true } : {}),
       images: [],
     });
+    /* Held as the card itself, not its place in the list: a heading dropped
+        further down would shift every number after it. */
+    landed.set(node.id, items[items.length - 1]);
     for (const picture of imagesFor.get(node.id) || []) {
-      wanted.push({ nodeId: picture.id, item: items.length - 1 });
+      wanted.push({ nodeId: picture.id, card: items[items.length - 1] });
     }
   }
 
@@ -340,12 +221,32 @@ export function boardToFlow(file, { nodeId = "", name = "" } = {}) {
     items.splice(i, 1);
   }
 
+  /* Where every card ended up, now that the empty headings are gone. */
+  const place = new Map();
+  for (const [nodeId, card] of landed) {
+    const at = items.indexOf(card);
+    if (at >= 0) place.set(nodeId, at);
+  }
+  for (const want of wanted) { want.item = items.indexOf(want.card); delete want.card; }
+
+  /* The arrows themselves travel with the guide, so an imported board can be
+     carried on with by drawing more lines rather than by moving cards about.
+     Given as places in the list, since the cards have no ids until saved. */
+  const lines = [];
+  for (const { from, to } of edges) {
+    const a = place.get(from);
+    const b = place.get(to);
+    if (a === undefined || b === undefined || a === b) continue;
+    if (!lines.some((l) => l.from === a && l.to === b)) lines.push({ from: a, to: b });
+  }
+
   return {
     /* A link to one section names the guide after that section; a link to the
        whole board names it after the board. */
     name: name || (area === page ? "" : clean(area.name)) || clean(file?.name) || clean(page.name) || "Imported board",
     items,
-    pictures: wanted,
+    lines,
+    pictures: wanted.filter((w) => w.item >= 0),
     warnings: [...new Set(warnings)],      // the same thing twice helps nobody
   };
 }
