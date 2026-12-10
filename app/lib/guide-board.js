@@ -68,16 +68,30 @@ export function placeCards(items, lines, { heightOf = guessHeight } = {}) {
      nudged along by its own width so the two do not sit on top of each other. */
   const wide = CARD_W + COL_GAP;
   const busy = new Map();             // column, row -> how many are already there
+  let foot = y + rowTall + ROW_GAP;   // under everything the reading placed
   return (items || []).map((item) => {
     if (item.kind !== "step") return item;
+    if (Number.isFinite(Number(item.x)) && Number.isFinite(Number(item.y))) return item;
     const spot = at.get(item.id);
-    if (!spot || (Number.isFinite(Number(item.x)) && Number.isFinite(Number(item.y)))) return item;
+    /* A card the reading never reached still gets a place of its own, under
+       the rest: every card must end up placed, or the board would work it out
+       again on every change and shift under the hand using it. */
+    if (!spot) {
+      const where = { x: 0, y: foot };
+      foot += heightOf(item) + ROW_GAP;
+      return { ...item, ...where };
+    }
     const key = `${spot.col}:${spot.y}`;
     const nth = busy.get(key) || 0;
     busy.set(key, nth + 1);
     return { ...item, x: spot.col * wide + nth * wide, y: spot.y };
   });
 }
+
+/* Whether every card on a board has been given a place. */
+export const allPlaced = (items) => (items || [])
+  .filter((x) => x.kind === "step")
+  .every((x) => Number.isFinite(Number(x.x)) && Number.isFinite(Number(x.y)));
 
 /* The box every card sits inside, so the board knows how big it is and the
    picture knows how much paper it needs. */
