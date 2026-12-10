@@ -15,7 +15,16 @@ import { BRANCH_COLOR } from "./BranchConnector";
    and the lines are plain rectangles rather than drawings that would have to be
    kept in step with it. */
 
-const DOT = 11;                   // the handle a line is pulled out of
+const DOT = 12;                   // the dot a line is pulled out of
+const GRAB = 28;                  // and the square around it that takes the press
+
+/* One on each side of a card, placed from the card's own height. */
+const HANDLES = [
+  { name: "bottom", at: (h) => ({ left: CARD_W / 2 - GRAB / 2, top: h - GRAB / 2 }) },
+  { name: "top", at: () => ({ left: CARD_W / 2 - GRAB / 2, top: -GRAB / 2 }) },
+  { name: "left", at: (h) => ({ left: -GRAB / 2, top: h / 2 - GRAB / 2 }) },
+  { name: "right", at: (h) => ({ left: CARD_W - GRAB / 2, top: h / 2 - GRAB / 2 }) },
+];
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 1.8;
 const snap = (n) => Math.round(n / GRID) * GRID;
@@ -245,6 +254,12 @@ export default function GuideBoard({
                 if (!editable || event.button !== 0) return;
                 if (event.target.closest("button,a,input,textarea,select,[data-handle]")) return;
                 const at = atPointer(event);
+                /* Holding shift or alt draws a line from anywhere on the card
+                   rather than moving it, for when the dots are fiddly. */
+                if (event.shiftKey || event.altKey) {
+                  setWire({ from: step.id, x: at.x, y: at.y });
+                  return;
+                }
                 setMoving({
                   id: step.id, dx: at.x - (Number(step.x) || 0), dy: at.y - (Number(step.y) || 0),
                   x: Number(step.x) || 0, y: Number(step.y) || 0, was: { x: Number(step.x) || 0, y: Number(step.y) || 0 },
@@ -255,18 +270,30 @@ export default function GuideBoard({
               <div style={{ height: "100%", overflow: "hidden" }}>{renderCard(step)}</div>
               {editable && (
                 <>
-                  {/* pull a line out of the bottom of a card and drop it on another */}
-                  <span data-handle="out" className="tp-handle" title="Drag to another card to connect them"
-                    onPointerDown={(event) => {
-                      event.stopPropagation();
-                      const at = atPointer(event);
-                      setWire({ from: step.id, x: at.x, y: at.y });
-                    }}
-                    style={{
-                      position: "absolute", left: CARD_W / 2 - DOT / 2, bottom: -DOT / 2 - 2,
-                      width: DOT, height: DOT, borderRadius: DOT, background: BRANCH_COLOR,
-                      border: "2px solid var(--col)", cursor: "crosshair",
-                    }} />
+                  {/* A dot on each side to pull a line out of. The whole 28px
+                      square takes the press while only the dot is drawn, and
+                      both are kept the same size on screen whatever the board
+                      is zoomed to, so a pulled-back board is still workable. */}
+                  {HANDLES.map((side) => (
+                    <span key={side.name} data-handle={side.name} className="tp-handle"
+                      title="Drag onto another card to connect them"
+                      onPointerDown={(event) => {
+                        event.stopPropagation();
+                        const at = atPointer(event);
+                        setWire({ from: step.id, x: at.x, y: at.y });
+                      }}
+                      style={{
+                        position: "absolute", width: GRAB, height: GRAB, cursor: "crosshair",
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        transform: `scale(${1 / view.z})`, transformOrigin: "center",
+                        ...side.at(cardHeight(step)),
+                      }}>
+                      <span style={{
+                        width: DOT, height: DOT, borderRadius: DOT, background: BRANCH_COLOR,
+                        border: "2px solid var(--col)", display: "block",
+                      }} />
+                    </span>
+                  ))}
                   {wire && wire.from !== step.id && (
                     <span aria-hidden="true" style={{
                       position: "absolute", inset: -3, borderRadius: 19,
@@ -291,7 +318,7 @@ export default function GuideBoard({
       {editable && (
         <p data-ui="hint" className="absolute right-3 bottom-3 text-[11px] px-2 py-1 rounded-lg"
           style={{ background: "var(--card)", border: "1px solid var(--border)", color: "var(--muted)" }}>
-          Drag the dot under a card onto another to connect · double-click the board for a new card
+          Drag a dot on a card onto another to connect, or shift-drag the card itself · double-click the board for a new card
         </p>
       )}
     </div>
