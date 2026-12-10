@@ -43,10 +43,15 @@ function normalizeSubtask(task = {}) {
    web address) with an optional caption. Kept off the step entirely when there
    are none, so a card without pictures is stored exactly as it was before. */
 function normalizeImages(list) {
+  /* How wide and how tall the picture is, when whoever added it could read it.
+     A card is drawn to the picture's own proportions, so keeping these means a
+     board opens at the right height rather than settling as pictures load. */
+  const side = (n) => (Number.isFinite(Number(n)) && Number(n) > 0 ? Math.min(20000, Math.round(Number(n))) : 0);
   return (Array.isArray(list) ? list : [])
     .map((img) => ({
       url: /^https?:\/\//i.test(String(img?.url || "")) ? clean(img.url, 600) : "",
       caption: clean(img?.caption, 160),
+      ...(side(img?.w) && side(img?.h) ? { w: side(img.w), h: side(img.h) } : {}),
     }))
     .filter((img) => img.url)
     .slice(0, 12);
