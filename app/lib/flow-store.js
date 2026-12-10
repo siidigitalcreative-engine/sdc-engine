@@ -216,6 +216,23 @@ function normalizeSource(source) {
   };
 }
 
+/* The lines between a guide's cards: both ends must be cards of this guide,
+   nothing points at itself, and the same line is never kept twice. Named
+   apart from a step's own links, which are web addresses. */
+function normalizeLines(lines, items) {
+  const ids = new Set((Array.isArray(items) ? items : [])
+    .filter((x) => x && x.kind !== "section" && x.id).map((x) => String(x.id)));
+  const out = [];
+  for (const line of Array.isArray(lines) ? lines : []) {
+    const from = String(line?.from || "");
+    const to = String(line?.to || "");
+    if (!ids.has(from) || !ids.has(to) || from === to) continue;
+    if (out.some((l) => l.from === from && l.to === to)) continue;
+    out.push({ from, to });
+  }
+  return out.slice(0, 900);
+}
+
 function normalizeFlow(flow = {}) {
   const source = normalizeSource(flow.source);
   const depts = [...new Set((Array.isArray(flow.depts) ? flow.depts : []).filter(isValidDeptId).map(String))].slice(0, 12);
@@ -230,6 +247,12 @@ function normalizeFlow(flow = {}) {
        marked as a decision. */
     ...(flow.type === "guide" ? { type: "guide" } : {}),
     items: (Array.isArray(flow.items) ? flow.items : []).map(normalizeItem).slice(0, 300),
+    /* A guide drawn as a flowchart keeps the lines between its cards, and the
+       rows and columns on screen are worked out from them. A guide with no
+       lines is still read in the order its cards are in. */
+    ...(normalizeLines(flow.lines, flow.items).length
+      ? { lines: normalizeLines(flow.lines, flow.items) }
+      : {}),
     history: (Array.isArray(flow.history) ? flow.history : []).map(normalizeEvent).slice(-300),
     createdAt: stamp(flow.createdAt) || Date.now(),
     updatedAt: stamp(flow.updatedAt) || Date.now(),
