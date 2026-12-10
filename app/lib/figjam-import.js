@@ -140,9 +140,12 @@ export function boardToFlow(file, { nodeId = "", name = "" } = {}) {
       : "Nothing was found inside the part of the board that link points at.");
   }
 
+  /* A connector can carry a word of its own in FigJam - the Yes or the No on
+     a branch - and that word is the name of the route here. */
   const edges = connectors.map((c) => ({
     from: c?.connectorStart?.endpointNodeId || "",
     to: c?.connectorEnd?.endpointNodeId || "",
+    label: clean(c?.text?.characters || "").slice(0, 40),
   })).filter((e) => e.from && e.to);
   if (cards.length > 1 && !edges.length) warnings.push("Nothing was joined up, so the cards are in the order they are drawn.");
 
@@ -250,11 +253,12 @@ export function boardToFlow(file, { nodeId = "", name = "" } = {}) {
      carried on with by drawing more lines rather than by moving cards about.
      Given as places in the list, since the cards have no ids until saved. */
   const lines = [];
-  for (const { from, to } of edges) {
+  for (const { from, to, label } of edges) {
     const a = place.get(from);
     const b = place.get(to);
     if (a === undefined || b === undefined || a === b) continue;
-    if (!lines.some((l) => l.from === a && l.to === b)) lines.push({ from: a, to: b });
+    if (lines.some((l) => l.from === a && l.to === b)) continue;
+    lines.push(label ? { from: a, to: b, label } : { from: a, to: b });
   }
 
   return {
