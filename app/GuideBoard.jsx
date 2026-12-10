@@ -18,12 +18,13 @@ import { BRANCH_COLOR } from "./BranchConnector";
 const DOT = 12;                   // the dot a line is pulled out of
 const GRAB = 28;                  // and the square around it that takes the press
 
-/* One on each side of a card, placed from the card's own height. */
+/* One on each side of a card: where the dot is drawn, and where on the card's
+   edge a line pulled out of it starts. */
 const HANDLES = [
-  { name: "bottom", at: (h) => ({ left: CARD_W / 2 - GRAB / 2, top: h - GRAB / 2 }) },
-  { name: "top", at: () => ({ left: CARD_W / 2 - GRAB / 2, top: -GRAB / 2 }) },
-  { name: "left", at: (h) => ({ left: -GRAB / 2, top: h / 2 - GRAB / 2 }) },
-  { name: "right", at: (h) => ({ left: CARD_W - GRAB / 2, top: h / 2 - GRAB / 2 }) },
+  { name: "bottom", at: (h) => ({ left: CARD_W / 2 - GRAB / 2, top: h - GRAB / 2 }), from: (h) => ({ dx: CARD_W / 2, dy: h }) },
+  { name: "top", at: () => ({ left: CARD_W / 2 - GRAB / 2, top: -GRAB / 2 }), from: () => ({ dx: CARD_W / 2, dy: 0 }) },
+  { name: "left", at: (h) => ({ left: -GRAB / 2, top: h / 2 - GRAB / 2 }), from: (h) => ({ dx: 0, dy: h / 2 }) },
+  { name: "right", at: (h) => ({ left: CARD_W - GRAB / 2, top: h / 2 - GRAB / 2 }), from: (h) => ({ dx: CARD_W, dy: h / 2 }) },
 ];
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 1.8;
@@ -103,7 +104,7 @@ export default function GuideBoard({
         g.y = snap(at.y - g.dy);
         setMoving({ id: g.id, x: g.x, y: g.y });
       } else {
-        setWire({ from: g.from, x: at.x, y: at.y });
+        setWire({ from: g.from, edge: g.edge, x: at.x, y: at.y });
       }
     };
     const up = (event) => {
@@ -118,7 +119,10 @@ export default function GuideBoard({
       /* Which card the pointer is over, worked out from where the cards are
          rather than from what the browser finds under the pointer: the line
          being pulled lies under it too. */
-      const to = latest.current.cardAt(latest.current.atPointer(event))?.id;
+      const under = document.elementFromPoint(event.clientX, event.clientY);
+      const to = latest.current.cardAt(latest.current.atPointer(event))?.id
+        || under?.closest("[data-card]")?.getAttribute("data-card")
+        || null;
       setWire(null);
       if (to && to !== g.from) latest.current.onConnect?.(g.from, to);
     };
@@ -275,9 +279,9 @@ export default function GuideBoard({
           {wire && (() => {
             const from = byId.get(wire.from);
             if (!from) return null;
-            const h = cardHeight(from);
-            const x1 = (Number(from.x) || 0) + CARD_W / 2;
-            const y1 = (Number(from.y) || 0) + h;
+            const edge = wire.edge || { dx: CARD_W / 2, dy: cardHeight(from) };
+            const x1 = (Number(from.x) || 0) + edge.dx;
+            const y1 = (Number(from.y) || 0) + edge.dy;
             const length = Math.hypot(wire.x - x1, wire.y - y1);
             const angle = (Math.atan2(wire.y - y1, wire.x - x1) * 180) / Math.PI;
             return (
@@ -301,12 +305,14 @@ export default function GuideBoard({
               onPointerDown={(event) => {
                 if (!editable || event.button !== 0) return;
                 if (event.target.closest("button,a,input,textarea,select,[data-handle]")) return;
+                event.preventDefault();            // no native drag, no selection
                 const at = atPointer(event);
                 /* Holding shift or alt draws a line from anywhere on the card
                    rather than moving it, for when the dots are fiddly. */
                 if (event.shiftKey || event.altKey) {
-                  gesture.current = { kind: "wire", from: step.id };
-                  setWire({ from: step.id, x: at.x, y: at.y });
+                  const edge = { dx: CARD_W / 2, dy: cardHeight(step) };
+                  gesture.current = { kind: "wire", from: step.id, edge };
+                  setWire({ from: step.id, edge, x: at.x, y: at.y });
                   return;
                 }
                 const was = { x: Number(step.x) || 0, y: Number(step.y) || 0 };
@@ -329,9 +335,11 @@ export default function GuideBoard({
                       title="Drag onto another card to connect them"
                       onPointerDown={(event) => {
                         event.stopPropagation();
+                        event.preventDefault();          // no native drag, no selection
                         const at = atPointer(event);
-                        gesture.current = { kind: "wire", from: step.id };
-                        setWire({ from: step.id, x: at.x, y: at.y });
+                        const edge = side.from(cardHeight(step));
+                        gesture.current = { kind: "wire", from: step.id, edge };
+                        setWire({ from: step.id, edge, x: at.x, y: at.y });
                       }}
                       style={{
                         position: "absolute", width: GRAB, height: GRAB, cursor: "crosshair",
