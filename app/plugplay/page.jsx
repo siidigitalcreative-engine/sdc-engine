@@ -9,6 +9,8 @@ import {
   BookOpen, Minus, Settings, Lock, Unlock, Users, Image as ImageIcon, Send, Split, Unlink } from "lucide-react";
 import { bandRoute, laneName, rowsOf, scheduleItems, stagesOf, upcomingHolidays } from "../lib/work-calendar";
 import { itemsFromGraph, linksFromItems, livingLinks } from "../lib/flow-graph";
+import GuideBoard from "../GuideBoard";
+import { CARD_W, guessHeight, placeCards } from "../lib/guide-board";
 import { normalizeTools, toolIcon, toolNameFrom, withScheme } from "../lib/tool-links";
 import { upload as uploadToBlob } from "@vercel/blob/client";
 import { useLarkSend } from "../LarkSend";
@@ -484,6 +486,33 @@ function PlugPlayPageInner() {
       lines: livingLinks([...had, { from, to }], items),
     }, event);
   }, [flow, patchFlow]);
+
+  /* Moving a card on the board. Anything that was never placed is placed at
+     the same time, from the shape the guide already read as, so the first move
+     settles the whole board instead of leaving the rest to drift. */
+  const moveCard = useCallback((id, x, y) => {
+    if (!flow) return;
+    const base = placeCards(flow.items, flow.lines || []);
+    patchFlow(flow.id, { items: base.map((item) => (item.id === id ? { ...item, x, y } : item)) },
+      { verb: "moved", subject: flow.items.find((i) => i.id === id)?.title || "", kind: "edit" });
+  }, [flow, patchFlow]);
+
+  /* A new card, where the board was double-clicked or, with nothing said,
+     under everything already there. */
+  const addCardAt = useCallback((x, y) => {
+    if (!flow) return;
+    const base = placeCards(flow.items, flow.lines || []);
+    let spot = { x, y };
+    if (x === null || y === null) {
+      const foot = base.filter((i) => i.kind === "step")
+        .reduce((low, i) => Math.max(low, (Number(i.y) || 0) + guessHeight(i)), 0);
+      spot = { x: 0, y: base.length ? foot + 70 : 0 };
+    }
+    patchFlow(flow.id, {
+      items: [...base, { ...blankStep(meta?.activeDept), title: "New card", x: spot.x, y: spot.y }],
+    }, { verb: "added a card", subject: "", kind: "edit" });
+    /* blankStep is defined further down and only read when this runs. */
+  }, [flow, patchFlow, meta]);
 
   /* Takes a card off whatever points at it. The card is still there, as a
      card nothing leads to, ready to be dropped onto another one. */
@@ -1077,6 +1106,20 @@ function PlugPlayPageInner() {
     ).map((t) => ({ name: t.name, icon: toolIcon(t.url, 64) }));
     return {
       flow: {
+        /* A guide travels as the board it is: cards where they sit, and the
+           lines between them. The picture then draws the board itself. */
+        ...(flow.type === "guide" ? {
+          board: {
+            cards: placeCards(flow.items, flow.lines || [])
+              .filter((x) => x.kind === "step")
+              .map((step) => ({
+                id: step.id, x: Number(step.x) || 0, y: Number(step.y) || 0,
+                title: step.title, desc: descOf(step), decision: !!step.decision,
+                images: step.images || [],
+              })),
+            lines: flow.lines || [],
+          },
+        } : {}),
         name: flow.name,
         // The products this playbook covers, when it covers any.
         skus: flow.tracksSkus ? (flow.skus || []).map((x) => ({ sku: x.sku, name: x.name || "", desc: x.desc || "" })) : [],
@@ -1232,6 +1275,7 @@ function PlugPlayPageInner() {
             <FlowCanvas {...{ flow: drawn, wired, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
               drag, setDrag, dropAt, dropStyle, besideAt, setBesideAt, dropBeside, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
               routeAt, setRouteAt, dropRoute, addRoutes, addRouteLane, disconnect, unhook, hooked,
+              moveCard, addCardAt,
               setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
               toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta,
               collapsed, toggleCollapsed, setPinModal, setAccessModal, sectionBusy }} />
@@ -1769,6 +1813,7 @@ function PlugsPage({ meta, tplDept, setTplDept, lib, tplFilter, setTplFilter, ty
 function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
   drag, setDrag, dropAt, dropStyle, besideAt, setBesideAt, dropBeside, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
   routeAt, setRouteAt, dropRoute, addRoutes, addRouteLane, wired, disconnect, unhook, hooked,
+  moveCard, addCardAt,
   setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
   toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta,
   collapsed, toggleCollapsed, setPinModal, setAccessModal, sectionBusy }) {
@@ -1802,6 +1847,56 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
      same in either shape: a lane's steps are contiguous in the list, which is
      what makes a drop land in the right lane. */
   const stages = stagesOf(flow);
+
+  /* ------------------------------ the board ------------------------------- */
+
+  /* Every card of a guide, each with a place of its own. A card that has never
+     been placed is given one from the shape the guide already read as, so an
+     imported or older guide opens arranged rather than piled in a corner. */
+  const boardSteps = flow.type === "guide"
+    ? placeCards(flow.items, flow.lines || []).filter((x) => x.kind === "step")
+    : [];
+  const byId = (id) => flow.items.find((x) => x.id === id);
+
+  /* A card as it is drawn on the board: short, with what it holds shown as
+     marks rather than spelled out, and its controls on hover. */
+  const boardCard = (step) => {
+    const dp = deptById[step.dept];
+    const accent = step.decision ? "#E0A93C" : (dp?.color || "var(--text-2)");
+    const pictures = (step.images || []).length;
+    return (
+      <div className="tp-card rounded-2xl px-3.5 py-3 group" style={{
+        ...panel, height: "100%", overflow: "hidden",
+        ...(step.decision ? { border: "1px dashed #E0A93C", background: "rgba(224,169,60,0.06)" } : {}),
+      }}>
+        <div className="flex items-center gap-2 mb-1.5">
+          <span className="rounded-full px-2 py-0.5 text-[10.5px] font-bold"
+            style={{ color: accent, background: step.decision ? "rgba(224,169,60,.14)" : "var(--col)" }}>
+            {step.decision ? "Decision" : "Step"}
+          </span>
+          <span className="ml-auto flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+            <button onClick={() => setStepModal({ mode: "edit", step: JSON.parse(JSON.stringify(step)) })}
+              className="tp-ib h-6 w-6 flex items-center justify-center rounded-lg" style={{ color: "var(--text-2)" }}><Pencil size={13} /></button>
+            <button onClick={() => askRemove(step)}
+              className="tp-ib h-6 w-6 flex items-center justify-center rounded-lg" style={{ color: "#E5536E" }}><Trash2 size={13} /></button>
+          </span>
+        </div>
+        <p className="text-[14px] font-semibold leading-snug" style={{ color: "var(--text)" }}>{step.title}</p>
+        {step.desc && (
+          <p className="text-[12px] leading-snug mt-1" style={{ color: "var(--text-2)" }}>
+            {step.desc.length > 110 ? `${step.desc.slice(0, 110)}…` : step.desc}
+          </p>
+        )}
+        {(pictures || step.tools?.length || step.subtasks?.length) ? (
+          <div className="flex items-center gap-3 mt-2 text-[11px]" style={{ color: "var(--muted)" }}>
+            {pictures ? <span className="flex items-center gap-1"><ImageIcon size={12} /> {pictures}</span> : null}
+            {step.tools?.length ? <span className="flex items-center gap-1"><Link2 size={12} /> {step.tools.length}</span> : null}
+            {step.subtasks?.length ? <span className="flex items-center gap-1"><Check size={12} /> {step.subtasks.length}</span> : null}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
 
   // Numbers run through the whole playbook, so a step keeps its number in any shape.
   /* Cards sharing a row are one step of the playbook, so the row carries a
@@ -2340,6 +2435,22 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         </div>
       )}
 
+      {/* A guide is a board: cards where they were put, with lines between
+          them. Everything below is how a playbook is drawn, in rows. */}
+      {flow.type === "guide" ? (
+        <GuideBoard
+          steps={boardSteps}
+          lines={flow.lines || []}
+          editable
+          height={680}
+          renderCard={boardCard}
+          onMove={moveCard}
+          onConnect={(from, to) => connect(from, to, { verb: "drew a line from", subject: byId(from)?.title || "", kind: "edit" })}
+          onDisconnect={disconnect}
+          onAddAt={addCardAt}
+        />
+      ) : (<>
+
       {zone(0)}
 
       {stages.map((stage, si) => {
@@ -2518,16 +2629,21 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
           </div>
         );
       })}
+      </>)}
 
       <div className="flex gap-2.5 mt-4">
-        <button onClick={() => setStepModal({ mode: "new", index: null, step: blankStep(meta?.activeDept) })}
+        <button onClick={() => (flow.type === "guide"
+          ? addCardAt(null, null)
+          : setStepModal({ mode: "new", index: null, step: blankStep(meta?.activeDept) }))}
           className="tp-ib flex-1 rounded-2xl px-4 py-3 text-sm font-medium flex items-center justify-center gap-2" style={{ border: "1px dashed var(--border)", color: "var(--text-2)" }}>
-          <Plus size={16} /> Add a step
+          <Plus size={16} /> Add a {flow.type === "guide" ? "card" : "step"}
         </button>
-        <button onClick={() => setSectionModal({ mode: "new", index: null, section: { kind: "section", id: newId("sec"), label: "", dept: meta?.activeDept || "" } })}
-          className="tp-ib rounded-2xl px-5 py-3 text-sm font-medium flex items-center justify-center gap-2" style={{ border: "1px dashed var(--border)", color: "var(--text-2)" }}>
-          <Minus size={16} /> Add a section
-        </button>
+        {flow.type !== "guide" && (
+          <button onClick={() => setSectionModal({ mode: "new", index: null, section: { kind: "section", id: newId("sec"), label: "", dept: meta?.activeDept || "" } })}
+            className="tp-ib rounded-2xl px-5 py-3 text-sm font-medium flex items-center justify-center gap-2" style={{ border: "1px dashed var(--border)", color: "var(--text-2)" }}>
+            <Minus size={16} /> Add a section
+          </button>
+        )}
       </div>
     </div>
   );
