@@ -4,7 +4,7 @@ import { getAuthenticatedMember } from "../../../../lib/auth-token";
 import { activeDept } from "../../../../lib/access";
 import { appendEvent, createFlow, mutateFlows, reseedItems } from "../../../../lib/flow-store";
 import { flowsInvolving, readOpenSections, redactFlows } from "../../../../lib/flow-access";
-import { boardToFlow, fetchBoard, fileKeyFromUrl, nodeIdFromUrl, renderPictures } from "../../../../lib/figjam-import";
+import { boardToFlow, fetchBoard, fileKeyFromUrl, forgetBoard, nodeIdFromUrl, renderPictures } from "../../../../lib/figjam-import";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,6 +58,10 @@ export async function POST(request) {
     const key = fileKeyFromUrl(link);
     if (!key) return json({ error: "That does not look like a FigJam link." }, 400);
 
+    /* A board read in the last few minutes is reused rather than asked for
+       again, since Figma counts these calls strictly. "Read it again" on the
+       import skips that, for a board somebody has just changed. */
+    if (body.fresh) forgetBoard(key);
     const file = await fetchBoard(key, token);
     const board = boardToFlow(file, { nodeId: nodeIdFromUrl(link), name: String(body.name || "").trim() });
     if (!board.items.some((item) => item.kind === "step")) {
