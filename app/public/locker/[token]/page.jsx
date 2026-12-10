@@ -139,6 +139,18 @@ export default function PublicLockerPage() {
             {media.length} file{media.length === 1 ? "" : "s"}
           </p>
 
+          {/* whose board this is */}
+          {locker.owner?.name ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 7, marginTop: 7 }}>
+              <span style={{
+                width: 22, height: 22, borderRadius: 999, display: "inline-flex",
+                alignItems: "center", justifyContent: "center", fontSize: 9.5, fontWeight: 700,
+                background: locker.owner.c || "#7C6FF0", color: "#fff",
+              }}>{locker.owner.i || "?"}</span>
+              <span style={{ fontSize: 12, color: "var(--muted)" }}>{locker.owner.name}</span>
+            </div>
+          ) : null}
+
           {/* where this ad is already live */}
           {CHANNELS.some((c) => locker.channels?.[c.id]) && (
             <div style={{ display: "flex", gap: 6, marginTop: 7, flexWrap: "wrap" }}>
