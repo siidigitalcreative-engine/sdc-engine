@@ -264,6 +264,9 @@ function PlugPlayPageInner() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  /* The plug library can be put away on a wide screen too, so a guide's board
+     has the whole width to itself. */
+  const [plugsOpen, setPlugsOpen] = useState(true);
   const [imgBusy, setImgBusy] = useState("");          // "png" while the board is rendering
   const { openLarkSend, larkPicker } = useLarkSend();
 
@@ -1283,15 +1286,24 @@ function PlugPlayPageInner() {
         </section>
 
         {view === "flow" && (
-          <aside className={`${paletteOpen ? "fixed inset-y-0 right-0 z-40 w-[88%] max-w-sm shadow-2xl" : "hidden"} lg:static lg:flex lg:w-80 xl:w-96 shrink-0 flex-col overflow-hidden`}
+          <aside className={`${paletteOpen ? "fixed inset-y-0 right-0 z-40 w-[88%] max-w-sm shadow-2xl" : "hidden"} ${plugsOpen ? "lg:static lg:flex lg:w-80 xl:w-96" : "lg:hidden"} shrink-0 flex-col overflow-hidden`}
             style={{ background: "var(--sidebar)", borderLeft: "1px solid var(--border)" }}>
             <PlugLibrary {...{ meta, paletteDept, setPaletteDept, libs, query, setQuery, typeFilter, setTypeFilter, setDrag,
               onAdd: (tpl) => insertItem(stepFromPlug(tpl, paletteDept), null, { verb: "plugged in", subject: tpl.title, kind: "plug" }),
               onBlank: () => setStepModal({ mode: "new", index: null, step: blankStep(paletteDept) }),
               onSection: () => setSectionModal({ mode: "new", index: null, section: { kind: "section", id: newId("sec"), label: "", dept: paletteDept } }),
               onManage: () => { setTplDept(paletteDept); setView("templates"); },
-              onClose: () => setPaletteOpen(false) }} />
+              onClose: () => { setPaletteOpen(false); setPlugsOpen(false); } }} />
           </aside>
+        )}
+
+        {/* With the library away, a tab brings it back. */}
+        {view === "flow" && !plugsOpen && (
+          <button onClick={() => setPlugsOpen(true)} title="Show the plug library"
+            className="hidden lg:flex fixed right-0 top-1/2 -translate-y-1/2 z-30 items-center gap-1.5 rounded-l-xl px-2 py-3 text-[11px] font-semibold"
+            style={{ background: "var(--card)", border: "1px solid var(--border)", borderRight: "none", color: "var(--text-2)", writingMode: "vertical-rl" }}>
+            <ChevronLeft size={13} style={{ writingMode: "horizontal-tb" }} /> Plugs
+          </button>
         )}
       </div>
 
@@ -2422,7 +2434,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
 
 
   return (
-    <div style={{ maxWidth: 1120 }}>
+    <div style={{ maxWidth: flow.type === "guide" ? "none" : 1120 }}>
       {flow.desc && <p className="text-sm leading-relaxed mb-3" style={{ color: "var(--text-2)", maxWidth: "62ch" }}>{flow.desc}</p>}
       <p className="text-xs leading-relaxed mb-4" style={{ color: "var(--muted)", maxWidth: "70ch" }}>
         Targets follow the SII work week — Mon to Fri 8:00 AM to 6:36 PM, last working day of the week 7:00 AM to 5:36 PM, breaks excluded.
@@ -2442,7 +2454,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
           steps={boardSteps}
           lines={flow.lines || []}
           editable
-          height={680}
+          height="calc(100vh - 290px)"
           renderCard={boardCard}
           onMove={moveCard}
           onConnect={(from, to) => connect(from, to, { verb: "drew a line from", subject: byId(from)?.title || "", kind: "edit" })}
