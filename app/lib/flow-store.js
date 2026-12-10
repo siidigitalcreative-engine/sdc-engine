@@ -241,7 +241,10 @@ function normalizeLines(lines, items) {
     const to = String(line?.to || "");
     if (!ids.has(from) || !ids.has(to) || from === to) continue;
     if (out.some((l) => l.from === from && l.to === to)) continue;
-    out.push({ from, to });
+    /* What the route is called: the "Yes" or "No" written on the arrow in a
+       flowchart. Kept short, since it is drawn on the line itself. */
+    const label = clean(line?.label, 40);
+    out.push(label ? { from, to, label } : { from, to });
   }
   return out.slice(0, 900);
 }
