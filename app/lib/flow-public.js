@@ -100,7 +100,10 @@ export async function getPublicPlaybook(token, view) {
       .map((step) => ({
         id: step.id, x: Number(step.x) || 0, y: Number(step.y) || 0,
         title: step.title, desc: step.desc || "", decision: !!step.decision,
-        images: (step.images || []).map((img) => ({ url: img.url, caption: img.caption || "" })),
+        images: (step.images || []).map((img) => ({
+          url: img.url, caption: img.caption || "",
+          ...(img.w && img.h ? { w: img.w, h: img.h } : {}),
+        })),
         tools: (step.tools || []).length,
         subtasks: (step.subtasks || []).length,
       })),
