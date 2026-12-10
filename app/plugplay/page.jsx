@@ -591,6 +591,23 @@ function PlugPlayPageInner() {
   /* Which cards something points at, so a card can offer to come off it. */
   const hooked = useMemo(() => new Set((flow?.lines || []).map((l) => l.to)), [flow]);
 
+  /* What a route is called: the Yes or the No written on an arrow. Saved on
+     the line itself, so it travels with the guide into the picture and the
+     public link. An empty name takes the label off again. */
+  const labelLine = useCallback((from, to, text) => {
+    if (!flow || !from || !to) return;
+    const had = flow.lines?.length ? flow.lines : linksFromItems(flow.items);
+    if (!had.some((l) => l.from === from && l.to === to)) return;
+    const name = String(text || "").trim().slice(0, 40);
+    const lines = had.map((l) => (l.from === from && l.to === to
+      ? (name ? { ...l, label: name } : { from: l.from, to: l.to })
+      : l));
+    patchFlow(flow.id, { lines }, {
+      verb: name ? "named the route out of" : "took the name off the route out of",
+      subject: flow.items.find((x) => x.id === from)?.title || "", kind: "edit",
+    });
+  }, [flow, patchFlow]);
+
   const disconnect = useCallback((from, to) => {
     if (!flow?.lines?.length) return;
     const lines = flow.lines.filter((l) => !(l.from === from && l.to === to));
@@ -1348,7 +1365,7 @@ function PlugPlayPageInner() {
             <FlowCanvas {...{ flow: drawn, wired, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
               drag, setDrag, dropAt, dropStyle, besideAt, setBesideAt, dropBeside, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
               routeAt, setRouteAt, dropRoute, addRoutes, addRouteLane, connect, disconnect, unhook, hooked,
-              moveCards, addCardAt, deleteFromBoard, undoDelete,
+              moveCards, addCardAt, deleteFromBoard, undoDelete, labelLine,
               setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
               toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta,
               collapsed, toggleCollapsed, setPinModal, setAccessModal, sectionBusy }} />
@@ -1895,7 +1912,7 @@ function PlugsPage({ meta, tplDept, setTplDept, lib, tplFilter, setTplFilter, ty
 function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
   drag, setDrag, dropAt, dropStyle, besideAt, setBesideAt, dropBeside, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
   routeAt, setRouteAt, dropRoute, addRoutes, addRouteLane, wired, connect, disconnect, unhook, hooked,
-  moveCards, addCardAt, deleteFromBoard, undoDelete,
+  moveCards, addCardAt, deleteFromBoard, undoDelete, labelLine,
   setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
   toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta,
   collapsed, toggleCollapsed, setPinModal, setAccessModal, sectionBusy }) {
@@ -2546,6 +2563,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
           onDelete={deleteFromBoard}
           onUndo={undoDelete}
           onAddAt={addCardAt}
+          onLabel={labelLine}
         />
       ) : (<>
 
