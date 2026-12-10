@@ -167,6 +167,21 @@ export function boardBounds(steps, sizes = {}) {
    rectangle, so the same numbers draw it on screen and in the picture. */
 const TURN = 30;                      // how far under a card its lines turn
 
+/* The head of an arrow, as one solid triangle rather than two strokes laid
+   across each other, which left a notch at the tip and a stub of line showing
+   through it. Drawn from the same picture on the board and in the exported
+   image, so the two cannot drift apart. */
+export const ARROW_W = 11;
+export const ARROW_H = 9;
+export const arrowHead = (colour) => `data:image/svg+xml;utf8,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${ARROW_W}" height="${ARROW_H}" viewBox="0 0 ${ARROW_W} ${ARROW_H}">`
+  + `<path d="M0 0 L${ARROW_W / 2} ${ARROW_H} L${ARROW_W} 0 Z" fill="${colour}"/></svg>`
+)}`;
+
+/* The line stops where the head begins, with two pixels of overlap so the
+   join cannot show a gap at any zoom. */
+const upTo = (from, to) => Math.max(from, to - ARROW_H + 2);
+
 export function routeLine(from, to, sizes = {}) {
   const fh = sizes[from.id] || guessHeight(from);
   const th = sizes[to.id] || guessHeight(to);
@@ -186,7 +201,7 @@ export function routeLine(from, to, sizes = {}) {
     const mid = ty - fy >= TURN * 2 ? fy + TURN : Math.round((fy + ty) / 2);
     v(fx, fy, mid);
     if (Math.abs(tx - fx) > 1) h(fx, tx, mid);
-    v(tx, mid, ty);
+    v(tx, mid, upTo(mid, ty));
     return { bars, arrow: { x: tx, y: ty, dir: "down" } };
   }
 
@@ -202,6 +217,6 @@ export function routeLine(from, to, sizes = {}) {
   h(sideX, lane, sideY);
   v(lane, sideY, above);
   h(lane, tx, above);
-  v(tx, above, ty);
+  v(tx, above, upTo(above, ty));
   return { bars, arrow: { x: tx, y: ty, dir: "down" } };
 }
