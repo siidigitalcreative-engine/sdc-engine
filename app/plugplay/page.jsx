@@ -1307,7 +1307,7 @@ function PlugPlayPageInner() {
           {view === "flow" && flow && (
             <FlowCanvas {...{ flow: drawn, wired, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
               drag, setDrag, dropAt, dropStyle, besideAt, setBesideAt, dropBeside, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
-              routeAt, setRouteAt, dropRoute, addRoutes, addRouteLane, disconnect, unhook, hooked,
+              routeAt, setRouteAt, dropRoute, addRoutes, addRouteLane, connect, disconnect, unhook, hooked,
               moveCard, addCardAt,
               setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
               toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta,
@@ -1854,7 +1854,7 @@ function PlugsPage({ meta, tplDept, setTplDept, lib, tplFilter, setTplFilter, ty
 
 function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
   drag, setDrag, dropAt, dropStyle, besideAt, setBesideAt, dropBeside, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
-  routeAt, setRouteAt, dropRoute, addRoutes, addRouteLane, wired, disconnect, unhook, hooked,
+  routeAt, setRouteAt, dropRoute, addRoutes, addRouteLane, wired, connect, disconnect, unhook, hooked,
   moveCard, addCardAt,
   setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
   toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta,
