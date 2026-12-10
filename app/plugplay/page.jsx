@@ -512,14 +512,51 @@ function PlugPlayPageInner() {
       { verb: "laid out the board", subject: "", kind: "edit" });
   }, [flow, patchFlow]);
 
-  /* Moving a card on the board. Anything that was never placed is placed at
-     the same time, from the shape the guide already read as, so the first move
-     settles the whole board instead of leaving the rest to drift. */
-  const moveCard = useCallback((id, x, y) => {
-    if (!flow) return;
+  /* Moving cards on the board: one, or every card picked out at once. */
+  const moveCards = useCallback((moves) => {
+    if (!flow || !moves?.length) return;
+    const where = new Map(moves.map((m) => [m.id, m]));
     const base = placeCards(flow.items, flow.lines || []);
-    patchFlow(flow.id, { items: base.map((item) => (item.id === id ? { ...item, x, y } : item)) },
-      { verb: "moved", subject: flow.items.find((i) => i.id === id)?.title || "", kind: "edit" });
+    patchFlow(flow.id, {
+      items: base.map((item) => (where.has(item.id) ? { ...item, x: where.get(item.id).x, y: where.get(item.id).y } : item)),
+    }, {
+      verb: "moved",
+      subject: moves.length === 1 ? (flow.items.find((i) => i.id === moves[0].id)?.title || "") : `${moves.length} cards`,
+      kind: "edit",
+    });
+  }, [flow, patchFlow]);
+
+  /* Deleting what is picked out on the board: cards, lines, or both. What went
+     is kept for a moment so it can be put straight back. */
+  const binned = useRef(null);
+  const deleteFromBoard = useCallback((cardIds, cut) => {
+    if (!flow) return;
+    const ids = new Set(cardIds || []);
+    const gone = (cut || []).map((l) => `${l.from}>${l.to}`);
+    const items = flow.items.filter((x) => !ids.has(x.id));
+    const lines = (flow.lines || []).filter((l) =>
+      !ids.has(l.from) && !ids.has(l.to) && !gone.includes(`${l.from}>${l.to}`));
+    binned.current = {
+      flowId: flow.id,
+      items: flow.items.filter((x) => ids.has(x.id)),
+      lines: (flow.lines || []).filter((l) => !lines.some((k) => k.from === l.from && k.to === l.to)),
+    };
+    const what = [
+      ids.size ? `${ids.size} card${ids.size === 1 ? "" : "s"}` : "",
+      (cut || []).length ? `${cut.length} line${cut.length === 1 ? "" : "s"}` : "",
+    ].filter(Boolean).join(" and ");
+    patchFlow(flow.id, { items, lines }, { verb: "deleted", subject: what, kind: "edit" });
+  }, [flow, patchFlow]);
+
+  const undoDelete = useCallback(() => {
+    const back = binned.current;
+    if (!flow || !back || back.flowId !== flow.id) return;
+    binned.current = null;
+    const have = new Set(flow.items.map((x) => x.id));
+    patchFlow(flow.id, {
+      items: [...flow.items, ...back.items.filter((x) => !have.has(x.id))],
+      lines: [...(flow.lines || []), ...back.lines],
+    }, { verb: "put back", subject: `${back.items.length} card${back.items.length === 1 ? "" : "s"}`, kind: "edit" });
   }, [flow, patchFlow]);
 
   /* A new card, where the board was double-clicked or, with nothing said,
@@ -1308,7 +1345,7 @@ function PlugPlayPageInner() {
             <FlowCanvas {...{ flow: drawn, wired, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
               drag, setDrag, dropAt, dropStyle, besideAt, setBesideAt, dropBeside, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
               routeAt, setRouteAt, dropRoute, addRoutes, addRouteLane, connect, disconnect, unhook, hooked,
-              moveCard, addCardAt,
+              moveCards, addCardAt, deleteFromBoard, undoDelete,
               setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
               toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta,
               collapsed, toggleCollapsed, setPinModal, setAccessModal, sectionBusy }} />
@@ -1855,7 +1892,7 @@ function PlugsPage({ meta, tplDept, setTplDept, lib, tplFilter, setTplFilter, ty
 function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
   drag, setDrag, dropAt, dropStyle, besideAt, setBesideAt, dropBeside, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
   routeAt, setRouteAt, dropRoute, addRoutes, addRouteLane, wired, connect, disconnect, unhook, hooked,
-  moveCard, addCardAt,
+  moveCards, addCardAt, deleteFromBoard, undoDelete,
   setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
   toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta,
   collapsed, toggleCollapsed, setPinModal, setAccessModal, sectionBusy }) {
@@ -2486,9 +2523,10 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
           editable
           height="calc(100vh - 290px)"
           renderCard={boardCard}
-          onMove={moveCard}
+          onMoveMany={moveCards}
           onConnect={(from, to) => connect(from, to, { verb: "drew a line from", subject: byId(from)?.title || "", kind: "edit" })}
-          onDisconnect={disconnect}
+          onDelete={deleteFromBoard}
+          onUndo={undoDelete}
           onAddAt={addCardAt}
         />
       ) : (<>
