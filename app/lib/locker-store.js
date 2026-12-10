@@ -82,6 +82,12 @@ function normalizeLocker(locker) {
     },
     department: clean(locker?.department, 60) || "sdc",
     createdBy: clean(locker?.createdBy, 60),
+    /* Whose locker this is. It starts as whoever made it and can be handed to
+       somebody else, and it is the name the exported picture and the Lark
+       message carry when nobody else is named. */
+    owner: locker?.owner === undefined
+      ? clean(locker?.createdBy, 60)
+      : clean(locker?.owner, 60),
     updatedAt: locker?.updatedAt || new Date().toISOString(),
   };
 }
@@ -175,6 +181,20 @@ export async function removeLocker(id) {
   return mutate((lockers) => lockers.filter((l) => l.id !== target));
 }
 
+/* Who a locker belongs to, as a name and an avatar rather than an id, so the
+   picture, the Lark message and the shared link can all show the same person
+   without looking anybody up for themselves. */
+export function describePerson(member) {
+  if (!member) return null;
+  return {
+    id: String(member.id || ""),
+    name: String(member.name || "").trim(),
+    i: String(member.i || "").trim().toUpperCase().slice(0, 3),
+    c: String(member.c || "#7C6FF0"),
+    role: String(member.role || "").trim(),
+  };
+}
+
 /* The board behind a public link: only a shared locker, and only what a
    viewer needs to see it. */
 export async function getSharedLocker(token) {
@@ -190,6 +210,7 @@ export async function getSharedLocker(token) {
     brand: found.brand,
     channels: found.channels,
     items: found.items,
+    owner: found.owner,
     updatedAt: found.updatedAt,
   };
 }
