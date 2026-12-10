@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { getSharedLocker } from "../../../../lib/locker-store";
+import { describePerson, getSharedLocker } from "../../../../lib/locker-store";
+import { readMembersState } from "../../../../lib/member-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,20 @@ export async function GET(request, { params }) {
     const locker = await getSharedLocker(params?.token);
     if (!locker) return NextResponse.json({ error: "That link is not available." }, { status: 404 });
 
-    const response = NextResponse.json({ locker });
+    /* The owner travels as a name and an avatar, never as an id: whoever
+       holds the link sees who the board belongs to and nothing else about
+       the team. */
+    let owner = null;
+    if (locker.owner) {
+      try {
+        const { state } = await readMembersState();
+        owner = describePerson((state?.members || []).find((m) => m.id === locker.owner));
+      } catch {
+        owner = null;
+      }
+    }
+
+    const response = NextResponse.json({ locker: { ...locker, owner } });
     response.headers.set("Cache-Control", "no-store");
     return response;
   } catch (error) {
