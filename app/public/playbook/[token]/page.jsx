@@ -268,6 +268,16 @@ export default function PublicPlaybookPage() {
              above says they belong together, so there is no box, no heading
              line, and no lane title: each column starts at its first card. */
           const routeBand = playbook.type === "guide" && fanned;
+          /* The band below is reached by a line out of one column of this
+             stage: that column carries the line down to the band's foot. */
+          const next = playbook.stages[si + 1];
+          const askedBelow = playbook.type === "guide" && (next?.lanes.length || 0) > 1
+            ? String(next.routeFrom || "").trim() : "";
+          const tailLane = !askedBelow || !fanned ? -1 : stage.lanes.findIndex((ln) => {
+            const rows = ln.rows || [];
+            const last = rows[rows.length - 1] || [];
+            return String(last[last.length - 1]?.title || "").trim() === askedBelow;
+          });
           /* Which column above the question sits in, so the connector comes
              down out of that card rather than down the middle. */
           const outOf = (() => {
@@ -282,7 +292,10 @@ export default function PublicPlaybookPage() {
             return k < 0 ? null : { index: k, count: previous.lanes.length, gap: 14, pad: 0 };
           })();
           const lanes = (
-            <div style={fanned ? { display: "flex", gap: 14, alignItems: "flex-start", overflowX: "auto" } : undefined}>
+            <div style={fanned ? {
+              display: "flex", gap: 14, overflowX: "auto",
+              alignItems: tailLane >= 0 ? "stretch" : "flex-start",
+            } : undefined}>
               {stage.lanes.map((lane, li) => {
                 /* The rail runs from the first number to the last, so it keeps
                    going past a section heading or a section put away. */
@@ -297,7 +310,9 @@ export default function PublicPlaybookPage() {
                   }} />
                 ) : null;
                 return (
-                <div key={li} style={fanned ? { flex: "1 1 0", minWidth: 300 } : undefined}>
+                <div key={li} style={fanned
+                  ? { flex: "1 1 0", minWidth: 300, display: "flex", flexDirection: "column" }
+                  : undefined}>
                   {lane.label && !routeBand && (
                     <div className="flex items-center gap-3 pt-4 pb-3 relative" style={{ paddingLeft: 38 }}>
                       {railThrough}
@@ -360,6 +375,14 @@ export default function PublicPlaybookPage() {
                       </div>
                     );
                   })}
+                  {/* The line out of this column's last card, carried down to
+                      where the connector below picks it up. */}
+                  {li === tailLane && (
+                    <span aria-hidden="true" style={{
+                      flex: "1 1 auto", width: 2, minHeight: 0, alignSelf: "center",
+                      background: BRANCH, marginBottom: -1,
+                    }} />
+                  )}
                 </div>
                 );
               })}
