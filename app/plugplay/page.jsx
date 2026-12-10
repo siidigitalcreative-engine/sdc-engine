@@ -2691,7 +2691,12 @@ function PlugLibrary({ meta, paletteDept, setPaletteDept, libs, query, setQuery,
         <div className="flex items-center gap-2">
           <h2 className="font-semibold text-sm mr-auto" style={{ color: "var(--text)" }}>Plugs</h2>
           <button onClick={onManage} title="Edit this department's plugs" className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg" style={{ color: "var(--text-2)" }}><Settings size={15} /></button>
-          <button onClick={onClose} className="lg:hidden tp-ib h-7 w-7 flex items-center justify-center rounded-lg" style={{ color: "var(--text-2)" }}><X size={16} /></button>
+          {/* Puts the library away, on a wide screen as much as on a phone. A
+              tab against the right edge brings it back. */}
+          <button onClick={onClose} title="Hide the plug library" aria-label="Hide the plug library"
+            className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg" style={{ color: "var(--text-2)" }}>
+            <ChevronRight size={17} />
+          </button>
         </div>
         <select value={paletteDept} onChange={(e) => { setPaletteDept(e.target.value); setTypeFilter(""); }} className="w-full rounded-xl px-3 py-2 text-sm font-medium outline-none" style={field}>
           {(meta?.departments || []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
