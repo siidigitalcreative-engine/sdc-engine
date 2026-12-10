@@ -75,11 +75,21 @@ export async function POST(request) {
       if (url && items[item]) items[item].images = [...(items[item].images || []), { url, caption: "" }];
     }
 
+    /* The arrows come across as lines between the cards, so the guide arrives
+       as a flowchart that can be carried on with by drawing more of them. The
+       board's own arrows are places in the list until the cards are given
+       their ids here. */
+    const seeded = reseedItems(items);
+    const lines = (board.lines || [])
+      .map(({ from, to }) => ({ from: seeded[from]?.id, to: seeded[to]?.id }))
+      .filter((line) => line.from && line.to);
+
     let flow = createFlow({
       name: board.name,
       desc: "",
       depts: [dept],
-      items: reseedItems(items),
+      items: lines.length ? seeded.filter((x) => x.kind !== "section") : seeded,
+      lines,
       createdBy: actor.id,
       type: "guide",
       hideDates: true,
