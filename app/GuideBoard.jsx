@@ -62,8 +62,13 @@ export default function GuideBoard({
   useEffect(() => {
     if (!moving && !wire && !pan.current) return undefined;
     const move = (event) => {
-      if (pan.current) {
-        setView((v) => ({ ...v, x: pan.current.vx + (event.clientX - pan.current.sx), y: pan.current.vy + (event.clientY - pan.current.sy) }));
+      /* Read once, here: React runs the update below later, by which time the
+         pan may already have been let go of. */
+      const grab = pan.current;
+      if (grab) {
+        const x = grab.vx + (event.clientX - grab.sx);
+        const y = grab.vy + (event.clientY - grab.sy);
+        setView((v) => ({ ...v, x, y }));
         return;
       }
       const at = atPointer(event);
