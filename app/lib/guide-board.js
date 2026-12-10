@@ -9,19 +9,70 @@ import { arrange } from "./flow-graph";
 
 export const CARD_W = 260;            // every card is the same width
 export const CARD_MIN_H = 76;         // a card with nothing but a title
+export const CARD_PAD = 14;           // the room inside a card, left and right
 export const GRID = 10;               // what a dragged card snaps to
 export const COL_GAP = 40;            // between columns when laid out for you
 export const ROW_GAP = 70;            // between rows when laid out for you
 
-/* How tall a card is. Worked out rather than measured, and the card is then
-   drawn at exactly this height, so a line always meets its edge and the board
-   on screen and the exported picture agree to the pixel. */
+/* A picture on a card is drawn the full width a card has inside it, and as
+   tall as its own proportions make it, to a ceiling so one very tall picture
+   cannot turn a card into a column. */
+export const PIC_W = CARD_W - CARD_PAD * 2;
+export const PIC_MAX_H = 220;
+const PIC_UNKNOWN = 0.72;             // the shape assumed of a picture not measured yet
+
+export function pictureHeight(step) {
+  const pic = (step?.images || [])[0];
+  if (!pic) return 0;
+  const w = Number(pic.w) || 0;
+  const h = Number(pic.h) || 0;
+  const tall = w > 0 && h > 0 ? Math.round(PIC_W * (h / w)) : Math.round(PIC_W * PIC_UNKNOWN);
+  return Math.max(56, Math.min(PIC_MAX_H, tall));
+}
+
+/* How many lines a piece of text takes when it is allowed to wrap, counted by
+   words rather than by dividing the length, so a title of several short words
+   is not reckoned taller than it is. A word longer than the line breaks. */
+function wrapped(text, perLine) {
+  const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return 0;
+  let lines = 1;
+  let room = perLine;
+  for (const word of words) {
+    let left = word.length;
+    while (left > perLine) { lines += 1; left -= perLine; }
+    if (left > room) { lines += 1; room = perLine - left; }
+    else room -= left + 1;
+  }
+  return lines;
+}
+
+/* How tall a card is reckoned to be before anything is drawn: what the first
+   arrangement works from, and what the exported picture is built to. On the
+   board itself every card is measured once it is on the screen, so a title
+   that wraps further than this or a picture of its own shape still has its
+   lines meeting its edges exactly. */
+/* How many lines the title and the description take on a card, so the picture
+   drawn for an export is built to the same shape as the card on the board. */
+export const cardLines = (step) => ({
+  title: Math.max(1, Math.min(8, wrapped(step?.title, 26))),
+  desc: Math.min(2, wrapped(step?.desc, 36)),
+});
+
 export function cardHeight(step) {
-  const title = Math.min(3, Math.max(1, Math.ceil(String(step?.title || "").length / 28)));
-  const desc = String(step?.desc || "").trim();
-  const descLines = desc ? Math.min(3, Math.ceil(desc.length / 36)) : 0;
-  const marks = (step?.images || []).length || step?.tools || step?.subtasks ? 22 : 0;
-  return CARD_MIN_H + (title - 1) * 19 + (descLines ? 4 + descLines * 17 : 0) + marks;
+  const { title, desc: descLines } = cardLines(step);
+  const pic = pictureHeight(step);
+  /* A card carries its tools and its subtasks as a list of its own, and a
+     board card carries only how many of each there are. */
+  const many = (v) => (Array.isArray(v) ? v.length : Number(v) || 0);
+  const marks = many(step?.tools) || many(step?.subtasks) ? 22 : 0;
+  const total = 12 + 22 + 6                       // padding, the label row, and the gap under it
+    + title * 19
+    + (descLines ? 4 + descLines * 16 : 0)
+    + (pic ? 8 + pic : 0)
+    + marks
+    + 14;                                         // padding at the foot, and the border
+  return Math.max(CARD_MIN_H, total);
 }
 
 /* The old name, kept so nothing has to change twice. */
@@ -114,6 +165,8 @@ export function boardBounds(steps, sizes = {}) {
    board like this is read. Where the second card is level with or above the
    first, the line goes out of the side instead and round. Every run is a plain
    rectangle, so the same numbers draw it on screen and in the picture. */
+const TURN = 30;                      // how far under a card its lines turn
+
 export function routeLine(from, to, sizes = {}) {
   const fh = sizes[from.id] || guessHeight(from);
   const th = sizes[to.id] || guessHeight(to);
@@ -126,8 +179,11 @@ export function routeLine(from, to, sizes = {}) {
   const v = (x, y1, y2) => bars.push({ x: x - 1, y: Math.min(y1, y2), w: 2, h: Math.abs(y2 - y1) });
 
   if (ty >= fy + 24) {
-    /* Down, across, and down onto the top of the card. */
-    const mid = Math.round((fy + ty) / 2);
+    /* Down, across, and down onto the top of the card. The turn is taken at a
+       fixed distance under the card the line leaves, so every line out of the
+       same card turns on the same level and the routes read as one tidy fan
+       rather than a ladder of steps at different heights. */
+    const mid = ty - fy >= TURN * 2 ? fy + TURN : Math.round((fy + ty) / 2);
     v(fx, fy, mid);
     if (Math.abs(tx - fx) > 1) h(fx, tx, mid);
     v(tx, mid, ty);
