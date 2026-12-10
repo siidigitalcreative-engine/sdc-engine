@@ -133,6 +133,13 @@ export async function inlineStepImages(payload = {}) {
       }
     }
   }
+  /* A guide drawn as a board carries its cards here instead, and a card shows
+     the first of its pictures, so only that one is worth reading. */
+  for (const card of payload.flow?.board?.cards || []) {
+    if (!card?.images?.length) continue;
+    card.images = card.images.slice(0, 1);
+    steps.push(card);
+  }
   if (!steps.length) return payload;
 
   let budget = IMAGE_LIMIT;
