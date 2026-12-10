@@ -52,6 +52,8 @@ function normalizeImages(list) {
     .slice(0, 12);
 }
 
+const clampPos = (value) => Math.max(-40000, Math.min(40000, Math.round(Number(value) || 0)));
+
 function normalizeStep(step = {}) {
   const statusRaw = String(step.status || "").trim();
   const images = normalizeImages(step.images);
@@ -80,6 +82,12 @@ function normalizeStep(step = {}) {
        makes one row of columns, which is how a stage fans out. Set by
        dropping a card on the right-hand edge of another. */
     ...(step.beside ? { beside: true } : {}),
+    /* Guides drawn as a board: where the card sits on it. Kept to whole
+       pixels and within a sane range, so a stray number cannot throw a card
+       a million pixels away. A card without them has not been placed yet. */
+    ...(Number.isFinite(Number(step.x)) && Number.isFinite(Number(step.y))
+      ? { x: clampPos(step.x), y: clampPos(step.y) }
+      : {}),
     ...(stamp(step.doneAt) ? { doneAt: stamp(step.doneAt) } : {}),
     ...(step.templateId ? { templateId: String(step.templateId).slice(0, 60) } : {}),
     ...(step.taskId ? { taskId: String(step.taskId).slice(0, 60) } : {}),
