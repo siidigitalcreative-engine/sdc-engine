@@ -50,6 +50,7 @@ export default function GuideBoard({
   onDelete,
   onUndo,
   onAddAt,
+  onLabel,
   height = 620,
 }) {
   const frame = useRef(null);
@@ -59,6 +60,7 @@ export default function GuideBoard({
   const [box, setBox] = useState(null);           // the gathering box
   const [picked, setPicked] = useState({ cards: [], lines: [] });
   const [undoable, setUndoable] = useState(0);    // a delete that can still be taken back
+  const [naming, setNaming] = useState(null);     // the route being named: { from, to, text }
 
   /* How tall each card actually turned out, measured from the card on the
      screen rather than reckoned from what it holds. A title that wraps onto
@@ -281,7 +283,7 @@ export default function GuideBoard({
     };
     const keys = (event) => {
       if (event.key === " ") held.current.space = true;
-      if (event.key === "Escape") { letGo(); setPicked({ cards: [], lines: [] }); return; }
+      if (event.key === "Escape") { letGo(); setNaming(null); setPicked({ cards: [], lines: [] }); return; }
       if (!latest.current.editable || typing()) return;
       if (event.key === "Backspace" || event.key === "Delete") {
         const now = latest.current.picked;
@@ -437,7 +439,10 @@ export default function GuideBoard({
                   const padX = editable && upright ? 3 : 0;
                   const padY = editable && !upright ? 3 : 0;
                   return (
-                  <span key={i} onPointerDown={(event) => {
+                  <span key={i}
+                    title={editable ? "Click to pick this route, double-click to name it" : undefined}
+                    onDoubleClick={() => editable && setNaming({ from: line.from, to: line.to, text: line.label || "" })}
+                    onPointerDown={(event) => {
                     if (!editable) return;
                     event.stopPropagation();
                     setPicked((was) => (event.shiftKey
@@ -463,6 +468,22 @@ export default function GuideBoard({
                   borderRight: `${ARROW_W / 2}px solid transparent`,
                   borderTop: `${ARROW_H}px solid ${colour}`,
                 }} />
+
+                {/* What the route is called, sitting on the line itself, the
+                    way the Yes and the No sit on a flowchart's arrows. A
+                    double-click anywhere on the line opens it for typing. */}
+                {line.label ? (
+                  <span onDoubleClick={() => editable && setNaming({ from: line.from, to: line.to, text: line.label })}
+                    style={{
+                      position: "absolute", left: route.at.x, top: route.at.y,
+                      transform: "translate(-50%, -50%)", maxWidth: 150,
+                      padding: "1px 7px", borderRadius: 999, whiteSpace: "nowrap",
+                      overflow: "hidden", textOverflow: "ellipsis",
+                      fontSize: 11, fontWeight: 700, lineHeight: "17px",
+                      background: "var(--col)", border: `1px solid ${colour}`, color: colour,
+                      cursor: editable ? "pointer" : "default",
+                    }}>{line.label}</span>
+                ) : null}
               </div>
             );
           })}
@@ -584,7 +605,7 @@ export default function GuideBoard({
       </div>
 
       {/* what is picked out, and what can be done with it */}
-      {editable && count > 0 && (
+      {editable && count > 0 && !naming && (
         <div data-ui="picked" className="absolute left-1/2 top-3 -translate-x-1/2 flex items-center gap-2 rounded-full pl-3.5 pr-1.5 py-1.5"
           style={{ background: "var(--card)", border: `1px solid ${PICKED}` }}>
           <span className="text-[11.5px] font-semibold" style={{ color: PICKED }}>
@@ -592,9 +613,40 @@ export default function GuideBoard({
             {picked.cards.length && picked.lines.length ? " and " : ""}
             {picked.lines.length ? `${picked.lines.length} line${picked.lines.length === 1 ? "" : "s"}` : ""}
           </span>
+          {picked.lines.length === 1 && !picked.cards.length && (
+            <button onClick={() => {
+              const one = picked.lines[0];
+              const found = lines.find((l) => l.from === one.from && l.to === one.to);
+              setNaming({ from: one.from, to: one.to, text: found?.label || "" });
+            }} className="tp-ib rounded-full px-2.5 py-1 text-[11.5px] font-semibold"
+              style={{ color: "var(--text-2)" }}>Name it</button>
+          )}
           <button onClick={removeChosen} className="tp-ib rounded-full px-2.5 py-1 text-[11.5px] font-semibold"
             style={{ color: "#E5536E" }}>Delete</button>
         </div>
+      )}
+
+      {/* naming a route: what the arrow is called, Yes or No or anything else */}
+      {editable && naming && (
+        <form data-ui="naming" onSubmit={(event) => {
+          event.preventDefault();
+          onLabel?.(naming.from, naming.to, naming.text.trim());
+          setNaming(null);
+        }}
+          className="absolute left-1/2 top-3 -translate-x-1/2 flex items-center gap-2 rounded-full pl-3.5 pr-1.5 py-1.5"
+          style={{ background: "var(--card)", border: `1px solid ${BRANCH_COLOR}` }}>
+          <span className="text-[11.5px] font-semibold" style={{ color: BRANCH_COLOR }}>Name this route</span>
+          {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
+          <input autoFocus value={naming.text} maxLength={40}
+            onChange={(event) => setNaming((was) => ({ ...was, text: event.target.value }))}
+            placeholder="Yes, No, Approved…"
+            className="rounded-full px-2.5 py-1 text-[11.5px] outline-none"
+            style={{ background: "var(--col)", border: "1px solid var(--border)", color: "var(--text)", width: 150 }} />
+          <button type="submit" className="tp-ib rounded-full px-2.5 py-1 text-[11.5px] font-semibold"
+            style={{ color: BRANCH_COLOR }}>Save</button>
+          <button type="button" onClick={() => { onLabel?.(naming.from, naming.to, ""); setNaming(null); }}
+            className="tp-ib rounded-full px-2 py-1 text-[11.5px]" style={{ color: "var(--muted)" }}>Clear</button>
+        </form>
       )}
 
       {editable && arming && (
@@ -624,7 +676,7 @@ export default function GuideBoard({
       {editable && !count && !arming && (
         <p data-ui="hint" className="absolute right-3 bottom-3 text-[11px] px-2 py-1 rounded-lg"
           style={{ background: "var(--card)", border: "1px solid var(--border)", color: "var(--muted)" }}>
-          Drag a dot onto another card to connect · drag the board to gather · backspace deletes · space-drag to pan
+          Drag a dot onto another card to connect · double-click a line to name it · drag the board to gather · backspace deletes · space-drag to pan
         </p>
       )}
     </div>
