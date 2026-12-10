@@ -81,7 +81,10 @@ export async function POST(request) {
        their ids here. */
     const seeded = reseedItems(items);
     const lines = (board.lines || [])
-      .map(({ from, to }) => ({ from: seeded[from]?.id, to: seeded[to]?.id }))
+      .map(({ from, to, label }) => ({
+        from: seeded[from]?.id, to: seeded[to]?.id,
+        ...(label ? { label } : {}),       // the word written on the arrow
+      }))
       .filter((line) => line.from && line.to);
 
     let flow = createFlow({
