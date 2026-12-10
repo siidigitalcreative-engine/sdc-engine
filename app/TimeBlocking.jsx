@@ -6,7 +6,16 @@ import { useAuth } from "./auth";
 import { useLarkSend } from "./LarkSend";
 
 const ACCENT = "linear-gradient(135deg,#FFAA62 0%,#E53E30 100%)";
-const ROW_H = 72;
+/* How tall an hour is drawn. It can be stretched, so a five minute block is
+   still something you can read rather than a hairline: at the tallest setting
+   five minutes is a 27px card. The exported picture is stretched by the same
+   amount, so what is sent out matches what is on the screen. */
+const ROW_H = 72;                     // the height an hour starts at
+const MIN_ROW_H = 48;
+const MAX_ROW_H = 320;
+const ROW_STEP = 24;
+const ROW_KEY = "sdc_tb_row_h";       // remembered per browser
+const fitRow = (n) => Math.max(MIN_ROW_H, Math.min(MAX_ROW_H, Math.round(Number(n) || ROW_H)));
 const STANDARD_BREAKS = [
   { start: 12 * 60, end: 12 * 60 + 45, label: "Lunch Break" },
   { start: 15 * 60, end: 15 * 60 + 15, label: "Other Break" },
@@ -98,6 +107,9 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
   const [statusList, setStatusList] = useState([]);      // the Tasks page's own statuses, in order
   const [view, setView] = useState("all");          // "all" or a member id
   const [tab, setTab] = useState("tasks");
+  /* How tall an hour is on this screen. Kept per browser, so the day opens at
+     the height this person last read it at. */
+  const [rowH, setRowH] = useState(ROW_H);
   // Sidebar-only task filters. These never modify saved tasks or time blocks.
   const [taskDateFilter, setTaskDateFilter] = useState("all");
   const [taskFilterDate, setTaskFilterDate] = useState("");
@@ -201,6 +213,19 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
   }, [key, departmentParam]);
 
   // A member selected in the previous department may not exist in the next one.
+  /* The height last used here, read once the page is in the browser. */
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(ROW_KEY);
+      if (saved) setRowH(fitRow(saved));
+    } catch { /* a browser that refuses storage simply opens at the default */ }
+  }, []);
+  const stretch = useCallback((next) => {
+    const value = fitRow(next);
+    setRowH(value);
+    try { window.localStorage.setItem(ROW_KEY, String(value)); } catch { /* not worth failing over */ }
+  }, []);
+
   useEffect(() => { setView("all"); }, [departmentView]);
   useEffect(() => { setGhosts([]); setPending({}); }, [key, departmentView]);
   useEffect(() => { load(); }, [load]);
@@ -885,7 +910,7 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
       if (Math.abs(clientY - drag.startY) < 4 && !drag.moved) return;
       drag.moved = true;
       setDraggingId(drag.id);
-      const delta = Math.round(((clientY - drag.startY) / ROW_H) * 60 / SLOT) * SLOT;
+      const delta = Math.round(((clientY - drag.startY) / rowH) * 60 / SLOT) * SLOT;
       if (drag.mode === "resize") {
         const end = Math.min(DAY_END, Math.max(drag.start + SLOT, drag.end + delta));
         drag.live = { start: drag.start, end };
@@ -970,6 +995,11 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
       .map((m) => ({ id: m.id, name: m.name, initials: m.i, color: m.c, minutes: minutesOf(m.id) })),
     blocks: (view === "all" ? visibleBlocks : blocksOf(view)),
     day: data.day,
+    /* How far the day is stretched on the screen, as a ratio rather than a
+       number of pixels: the picture is drawn at its own size and stretched by
+       the same amount, so a short block is as readable there as it is here.
+       The same figure goes out for one person and for everyone. */
+    zoom: Number((rowH / ROW_H).toFixed(3)),
   });
 
   const exportPng = async () => {
@@ -1039,7 +1069,7 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
   // When a source is dropped over an existing block, use the pointer's time.
   const pointerTime = (event, b) => {
     const box = event.currentTarget.getBoundingClientRect();
-    const minute = b.start + (event.clientY - box.top) * (60 / ROW_H);
+    const minute = b.start + (event.clientY - box.top) * (60 / rowH);
     return Math.max(DAY_START, Math.min(DAY_END - SLOT, Math.floor(minute / SLOT) * SLOT));
   };
 
@@ -1049,8 +1079,8 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
        long. A minimum height used to be forced on short blocks, which made them
        spill into the next one and close the gap. */
     const GAP = 3;
-    const natural = ((b.end - b.start) / 60) * ROW_H;
-    const top = ((b.start - DAY_START) / 60) * ROW_H + GAP / 2;
+    const natural = ((b.end - b.start) / 60) * rowH;
+    const top = ((b.start - DAY_START) / 60) * rowH + GAP / 2;
     // The floor sits below the shortest block the grid can produce, so it never
     // changes the spacing in practice.
     const height = Math.max(4, natural - GAP);
@@ -1652,6 +1682,22 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
         </span>
         <div className="flex gap-2 lg:ml-auto w-full lg:w-auto overflow-x-auto lg:overflow-visible lg:flex-wrap tp-noscrollbar"
           style={{ WebkitOverflowScrolling: "touch" }}>
+          {/* How tall an hour is drawn. Stretching the day is what makes a
+              five or ten minute block readable, and the exported picture is
+              stretched by the same amount. */}
+          <span className="inline-flex items-center gap-0.5 rounded-full px-1 py-1 shrink-0"
+            style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
+            <button type="button" onClick={() => stretch(rowH - ROW_STEP)} disabled={rowH <= MIN_ROW_H}
+              title="Shorter hours" aria-label="Shorter hours"
+              className="tp-ib h-7 w-7 rounded-full text-sm disabled:opacity-40" style={{ color: "var(--text-2)" }}>−</button>
+            <button type="button" onClick={() => stretch(ROW_H)} title="Back to the normal height"
+              className="tp-ib rounded-full px-1.5 text-[11.5px] tabular-nums font-medium"
+              style={{ color: "var(--muted)" }}>{Math.round((rowH / ROW_H) * 100)}%</button>
+            <button type="button" onClick={() => stretch(rowH + ROW_STEP)} disabled={rowH >= MAX_ROW_H}
+              title="Taller hours, so short blocks can be read"
+              aria-label="Taller hours" className="tp-ib h-7 w-7 rounded-full text-sm disabled:opacity-40"
+              style={{ color: "var(--text-2)" }}>+</button>
+          </span>
           <button type="button" onClick={() => setShareOpen(v => !v)}
             className="tp-ib rounded-full px-3 py-2 text-sm font-medium inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
             style={{ background: "var(--card)", color: "var(--text-2)", border: "1px solid var(--border)" }}>
@@ -1886,7 +1932,7 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
 
           <div style={{ position: "relative" }}>
             {hoursList.map((h) => (
-              <div key={h} className="flex" style={{ height: ROW_H, borderBottom: "1px solid var(--border)" }}>
+              <div key={h} className="flex" style={{ height: rowH, borderBottom: "1px solid var(--border)" }}>
                 <div className="text-right text-[11px] pt-1 pr-2"
                   style={{
                     width: 66, flex: "none", borderRight: "1px solid var(--border)", color: "var(--muted)",
@@ -1923,8 +1969,8 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
                     {STANDARD_BREAKS.filter(b => b.end > DAY_START && b.start < DAY_END).map(b => (
                       <div key={b.label} aria-label={`${b.label}: ${clock(b.start)} to ${clock(b.end)}`}
                         style={{ position: "absolute", left: 0, right: 0,
-                          top: (Math.max(b.start, DAY_START) - DAY_START) / 60 * ROW_H,
-                          height: (Math.min(b.end, DAY_END) - Math.max(b.start, DAY_START)) / 60 * ROW_H,
+                          top: (Math.max(b.start, DAY_START) - DAY_START) / 60 * rowH,
+                          height: (Math.min(b.end, DAY_END) - Math.max(b.start, DAY_START)) / 60 * rowH,
                           background: "rgba(148, 153, 163, 0.18)", pointerEvents: "none",
                           zIndex: 0, borderTop: "1px solid rgba(163, 168, 176, 0.15)",
                           borderBottom: "1px solid rgba(163, 168, 176, 0.15)" }} />
@@ -1943,7 +1989,7 @@ export default function TimeBlocking({ day, onDayChange, departmentView = "" }) 
                 </div>
               ))}
               {showNow && (
-                <div style={{ position: "absolute", left: 0, right: 0, top: ((nowMin - DAY_START) / 60) * ROW_H,
+                <div style={{ position: "absolute", left: 0, right: 0, top: ((nowMin - DAY_START) / 60) * rowH,
                   height: 0, zIndex: 2, pointerEvents: "none" }}>
                   {/* a pill in the gutter rather than text over the hour label,
                       a dot where the line starts, then the line itself */}
