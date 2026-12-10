@@ -67,24 +67,26 @@ export async function POST(request) {
     const link = typeof body.shareUrl === "string" && /^https?:\/\//i.test(body.shareUrl) ? body.shareUrl : "";
     const title = String(body.locker?.name || "Locker").slice(0, 120);
     const brand = String(body.locker?.brand || "").slice(0, 80);
+    /* Who it came from, named on the message itself as well as drawn on the
+       picture, so the group can see it without opening anything. */
+    const who = body.sentBy || null;
+    const from = String(who?.name || "").trim().slice(0, 80);
 
-    const message = link
+    /* A plain image carries no words, so anything to say about it - who sent
+       it, where to open it - turns the send into a rich post. */
+    const rows = [[{ tag: "img", image_key: uploadData.data.image_key }]];
+    if (from) rows.push([{ tag: "text", text: `Sent by ${from}${who.role ? ` · ${who.role}` : ""}` }]);
+    if (link) {
+      rows.push([
+        { tag: "text", text: "Open the board: " },
+        { tag: "a", text: link, href: link },
+      ]);
+    }
+
+    const message = rows.length > 1
       ? {
           msg_type: "post",
-          content: {
-            post: {
-              en_us: {
-                title: brand ? `${brand} · ${title}` : title,
-                content: [
-                  [{ tag: "img", image_key: uploadData.data.image_key }],
-                  [
-                    { tag: "text", text: "Open the board: " },
-                    { tag: "a", text: link, href: link },
-                  ],
-                ],
-              },
-            },
-          },
+          content: { post: { en_us: { title: brand ? `${brand} · ${title}` : title, content: rows } } },
         }
       : { msg_type: "image", content: { image_key: uploadData.data.image_key } };
 
