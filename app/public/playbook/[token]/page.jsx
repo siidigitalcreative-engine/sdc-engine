@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Check, ChevronDown, ChevronRight, Clock, Lock, Puzzle } from "lucide-react";
 import BranchConnector, { BRANCH_COLOR as BRANCH } from "../../../BranchConnector";
+import GuideBoard from "../../../GuideBoard";
 import StepMarker from "../../../StepMarker";
 
 /* A playbook behind a public link: the board, read only.
@@ -262,7 +263,33 @@ export default function PublicPlaybookPage() {
           <p className="text-xs mt-1.5" style={{ color: C.muted }}>{playbook.done} of {playbook.steps} done</p>
         </header>
 
-        {playbook.stages.map((stage, si) => {
+        {playbook.board?.cards?.length ? (
+          <GuideBoard
+            steps={playbook.board.cards}
+            lines={playbook.board.lines || []}
+            height={700}
+            renderCard={(card) => (
+              <div className="rounded-2xl px-3.5 py-3" style={{
+                height: "100%", overflow: "hidden",
+                background: card.decision ? "rgba(224,169,60,0.06)" : C.card,
+                border: `1px ${card.decision ? "dashed" : "solid"} ${card.decision ? BRANCH : C.border}`,
+              }}>
+                <span className="rounded-full px-2 py-0.5 text-[10.5px] font-bold"
+                  style={{ color: card.decision ? BRANCH : C.text2, background: card.decision ? "rgba(224,169,60,.14)" : C.col }}>
+                  {card.decision ? "Decision" : "Step"}
+                </span>
+                <p className="text-[14px] font-semibold leading-snug mt-1.5" style={{ color: C.text }}>{card.title}</p>
+                {card.desc ? (
+                  <p className="text-[12px] leading-snug mt-1" style={{ color: C.text2 }}>
+                    {card.desc.length > 110 ? `${card.desc.slice(0, 110)}…` : card.desc}
+                  </p>
+                ) : null}
+              </div>
+            )}
+          />
+        ) : null}
+
+        {!playbook.board?.cards?.length && playbook.stages.map((stage, si) => {
           const fanned = stage.lanes.length > 1;
           /* A guide's band holds the routes out of one question. The connector
              above says they belong together, so there is no box, no heading
