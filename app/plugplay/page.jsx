@@ -10,7 +10,7 @@ import {
 import { bandRoute, laneName, rowsOf, scheduleItems, stagesOf, upcomingHolidays } from "../lib/work-calendar";
 import { itemsFromGraph, linksFromItems, livingLinks } from "../lib/flow-graph";
 import GuideBoard from "../GuideBoard";
-import { CARD_W, guessHeight, placeCards } from "../lib/guide-board";
+import { CARD_W, allPlaced, guessHeight, placeCards } from "../lib/guide-board";
 import { normalizeTools, toolIcon, toolNameFrom, withScheme } from "../lib/tool-links";
 import { upload as uploadToBlob } from "@vercel/blob/client";
 import { useLarkSend } from "../LarkSend";
@@ -496,6 +496,20 @@ function PlugPlayPageInner() {
       items: items.map((x) => (x.id === from ? { ...x, decision: true } : x)),
       lines: livingLinks([...had, { from, to }], items),
     }, event);
+  }, [flow, patchFlow]);
+
+  /* A guide's cards are given places the first time its board is opened, from
+     the shape the guide already read as, and those places are saved. Without
+     that the layout would be worked out afresh on every change, so adding a
+     line would shuffle the whole board under the hand drawing it. */
+  const laidOut = useRef("");
+  useEffect(() => {
+    if (!flow || flow.type !== "guide" || laidOut.current === flow.id) return;
+    const steps = flow.items.filter((x) => x.kind === "step");
+    if (!steps.length || allPlaced(flow.items)) return;
+    laidOut.current = flow.id;
+    patchFlow(flow.id, { items: placeCards(flow.items, flow.lines || []) },
+      { verb: "laid out the board", subject: "", kind: "edit" });
   }, [flow, patchFlow]);
 
   /* Moving a card on the board. Anything that was never placed is placed at
