@@ -183,6 +183,22 @@ export const arrowHead = (colour) => `data:image/svg+xml;charset=utf-8,${encodeU
    join cannot show a gap at any zoom. */
 const upTo = (from, to) => Math.max(from, to - ARROW_H + 2);
 
+/* Where a route's name sits: on its last run, the one coming into the card it
+   points at, since that piece of line belongs to this route alone. Several
+   routes out of one card share the run across, so a name there would be read
+   as belonging to all of them. A route too short for that falls back to its
+   longest run. */
+const middleOf = (bar) => ({ x: Math.round(bar.x + bar.w / 2), y: Math.round(bar.y + bar.h / 2) });
+
+function labelSpot(bars) {
+  if (!bars.length) return { x: 0, y: 0 };
+  const last = bars[bars.length - 1];
+  if (Math.max(last.w, last.h) >= 26) return middleOf(last);
+  let best = bars[0];
+  for (const bar of bars) if (Math.max(bar.w, bar.h) > Math.max(best.w, best.h)) best = bar;
+  return middleOf(best);
+}
+
 export function routeLine(from, to, sizes = {}) {
   const fh = sizes[from.id] || guessHeight(from);
   const th = sizes[to.id] || guessHeight(to);
@@ -203,7 +219,7 @@ export function routeLine(from, to, sizes = {}) {
     v(fx, fy, mid);
     if (Math.abs(tx - fx) > 1) h(fx, tx, mid);
     v(tx, mid, upTo(mid, ty));
-    return { bars, arrow: { x: tx, y: ty, dir: "down" } };
+    return { bars, arrow: { x: tx, y: ty, dir: "down" }, at: labelSpot(bars) };
   }
 
   /* The card it points at is level with it or above: out of the side, round
@@ -219,5 +235,5 @@ export function routeLine(from, to, sizes = {}) {
   v(lane, sideY, above);
   h(lane, tx, above);
   v(tx, above, upTo(above, ty));
-  return { bars, arrow: { x: tx, y: ty, dir: "down" } };
+  return { bars, arrow: { x: tx, y: ty, dir: "down" }, at: labelSpot(bars) };
 }
