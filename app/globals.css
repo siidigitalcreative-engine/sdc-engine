@@ -108,6 +108,21 @@ select:not(.appearance-none) {
    width on top of its share of the row. Without this the first card comes out
    44px narrower than the one beside it, which is the sort of thing you only
    notice once and then cannot stop noticing. */
+/* A route column's heading sits over the connector above it and only shows
+   when the column is pointed at, so nothing comes between the connector and
+   the cards while the guide is being read. */
+.tp-stage-lane .tp-lanehead {
+  position: absolute; left: 0; right: 0; bottom: 100%;
+  opacity: 0; pointer-events: none; transition: opacity .12s ease; z-index: 5;
+}
+.tp-stage-lane:hover .tp-lanehead,
+.tp-stage-lane .tp-lanehead:focus-within { opacity: 1; pointer-events: auto; }
+
+@media (max-width: 760px) {
+  /* No pointer to hover with, so it keeps its place in the column. */
+  .tp-stage-lane .tp-lanehead { position: static; opacity: 1; pointer-events: auto; }
+}
+
 @media (min-width: 761px) {
   .tp-fan > .tp-fan-cell:first-child { flex-basis: 44px; }
   /* A guide has no rail, so every cell in the row is an equal share. */
@@ -148,3 +163,9 @@ select:not(.appearance-none) {
    list still reads as a list rather than a form. */
 .tp-skurow input:hover { border-color: var(--border) !important; }
 .tp-skurow input:focus { border-color: var(--accent, #F0784B) !important; background: var(--col) !important; }
+
+/* The dot a line is pulled out of waits until the card is pointed at, so a
+   board at rest is cards and lines and nothing else. */
+.tp-handle { opacity: 0; transition: opacity .12s ease; }
+[data-card]:hover .tp-handle, .tp-handle:active { opacity: 1; }
+@media (hover: none) { .tp-handle { opacity: .55; } }
