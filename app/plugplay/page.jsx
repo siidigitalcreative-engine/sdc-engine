@@ -1069,7 +1069,7 @@ function PlugPlayPageInner() {
      decide the order, and the pictures are copied across so they do not go
      dark when Figma's links expire. */
   const [importing, setImporting] = useState(false);
-  const importFigjam = async (link) => {
+  const importFigjam = async (link, { fresh = false } = {}) => {
     const url = String(link || "").trim();
     if (!url || importing) return;
     setImporting(true);
@@ -1077,7 +1077,9 @@ function PlugPlayPageInner() {
     try {
       const res = await fetch("/api/plugplay/import/figjam", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, name: (flowModal?.name || "").trim() || undefined }),
+        /* A board read a moment ago is reused unless this asks for it again,
+           since Figma allows very few of these calls a minute. */
+        body: JSON.stringify({ url, fresh, name: (flowModal?.name || "").trim() || undefined }),
       });
       if (!res.ok) throw new Error(await readError(res, "That board could not be read."));
       const body = await res.json();
@@ -3668,10 +3670,19 @@ function FlowModal({ data, setData, departments, flows, onClose, onSave, onCopyA
                 style={{ background: ACCENT, color: ON_ACCENT, opacity: !board.trim() || importing ? 0.5 : 1 }}>
                 {importing ? "Reading…" : "Build it"}
               </button>
+              {/* For a board somebody has just changed: skips the few minutes
+                  the last reading is held for. */}
+              <button type="button" onClick={() => onImportFigjam(board, { fresh: true })}
+                disabled={!board.trim() || importing} title="Read the board again rather than reusing the last reading"
+                className="tp-ib rounded-lg px-2.5 py-2 text-xs font-medium shrink-0"
+                style={{ color: "var(--text-2)", border: "1px solid var(--border)", opacity: !board.trim() || importing ? 0.5 : 1 }}>
+                Read again
+              </button>
             </div>
             <p className="text-[11px] mt-1.5 leading-snug" style={{ color: "var(--faint)" }}>
-              Stickies and shapes become cards, diamonds become decisions, the arrows set the order, and a FigJam
-              section becomes a section. Pictures come across too.
+              Stickies and shapes become cards, diamonds become decisions, the arrows set the order with whatever is
+              written on them, and a FigJam section becomes a section. Pictures come across too. Figma allows only a
+              handful of these readings a minute, so a board read in the last few minutes is reused.
             </p>
           </div>
         )}
