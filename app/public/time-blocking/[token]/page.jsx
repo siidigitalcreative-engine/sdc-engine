@@ -4,7 +4,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Clock3, CalendarDays, Users, X, FileText } from "lucide-react";
 import { useParams } from "next/navigation";
 
+/* How tall an hour is drawn. Whoever opens the link can stretch the day, so a
+   five or ten minute block is readable rather than a hairline. */
 const ROW_H = 48;
+const MIN_ROW_H = 36;
+const MAX_ROW_H = 220;
+const ROW_STEP = 16;
+const fitRow = (n) => Math.max(MIN_ROW_H, Math.min(MAX_ROW_H, Math.round(Number(n) || ROW_H)));
 const STANDARD_BREAKS = [
   { start: 12 * 60, end: 12 * 60 + 45, label: "Lunch Break" },
   { start: 15 * 60, end: 15 * 60 + 15, label: "Other Break" },
@@ -59,6 +65,20 @@ export default function PublicTimeBlocking() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState(null);
+  /* How tall an hour is drawn here. Whoever opens the link can stretch the
+     day so a short block is readable, and the browser remembers it. */
+  const [rowH, setRowH] = useState(ROW_H);
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("sdc_tb_public_row_h");
+      if (saved) setRowH(fitRow(saved));
+    } catch { /* a browser that refuses storage opens at the default */ }
+  }, []);
+  const stretch = (next) => {
+    const value = fitRow(next);
+    setRowH(value);
+    try { window.localStorage.setItem("sdc_tb_public_row_h", String(value)); } catch { /* never worth failing over */ }
+  };
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -98,6 +118,19 @@ export default function PublicTimeBlocking() {
           <button type="button" onClick={() => setDate(key(new Date()))} className="rounded-xl px-3 py-2 text-sm" style={{ border: "1px solid #37313E" }}>Today</button>
           <button type="button" onClick={() => move(1)} aria-label="Next day" className="rounded-xl p-2.5" style={{ border: "1px solid #37313E" }}><ChevronRight size={17}/></button>
           <label className="flex items-center gap-1.5 rounded-xl px-3 py-2" style={{ border: "1px solid #37313E" }}><CalendarDays size={15}/><input aria-label="Timeline date" type="date" value={date} onChange={e => setDate(e.target.value)} className="text-sm bg-transparent outline-none" style={{ colorScheme: "dark" }}/></label>
+          {/* taller hours, so a five or ten minute block can be read */}
+          <span className="inline-flex items-center gap-0.5 rounded-xl px-1 py-1" style={{ border: "1px solid #37313E" }}>
+            <button type="button" onClick={() => stretch(rowH - ROW_STEP)} disabled={rowH <= MIN_ROW_H}
+              aria-label="Shorter hours" title="Shorter hours"
+              className="h-7 w-7 rounded-lg text-sm disabled:opacity-40">−</button>
+            <button type="button" onClick={() => stretch(ROW_H)} title="Back to the normal height"
+              className="px-1 text-[11.5px] tabular-nums" style={{ color: "#A9A4B0" }}>
+              {Math.round((rowH / ROW_H) * 100)}%
+            </button>
+            <button type="button" onClick={() => stretch(rowH + ROW_STEP)} disabled={rowH >= MAX_ROW_H}
+              aria-label="Taller hours" title="Taller hours, so short blocks can be read"
+              className="h-7 w-7 rounded-lg text-sm disabled:opacity-40">+</button>
+          </span>
         </div>
       </header>
       <p className="text-xs flex gap-2 items-center" style={{ color: "#A9A4B0" }}><Users size={14}/> {showAll ? "Everyone · All team timelines" : members[0]?.name || "Team member"} · Read-only public view</p>
@@ -114,7 +147,7 @@ export default function PublicTimeBlocking() {
             </div>)}
           </div>
           <div style={{ position: "relative" }}>
-            {Array.from({ length: (end - start) / 60 }, (_, i) => <div key={i} className="flex" style={{ height: ROW_H, borderBottom: "1px solid #32303B" }}>
+            {Array.from({ length: (end - start) / 60 }, (_, i) => <div key={i} className="flex" style={{ height: rowH, borderBottom: "1px solid #32303B" }}>
               <div className="text-right pr-2 pt-1 text-[11px]" style={{ flexShrink: 0, width: 66, borderRight: "1px solid #37313E", color: "#888494" }}>{hourLabel(start / 60 + i)}</div>
               {members.map(member => <div key={member.id} className="flex-1" style={{ borderRight: "1px solid #32303B" }}/>)}</div>)}
             <div style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 66, pointerEvents: "none" }}>
@@ -122,8 +155,8 @@ export default function PublicTimeBlocking() {
                 {STANDARD_BREAKS.filter(b => b.end > start && b.start < end).map(b => (
                   <div key={b.label} aria-label={`${b.label}: ${humanTime(b.start)}–${humanTime(b.end)}`}
                     style={{ position: "absolute", left: 0, right: 0,
-                      top: (Math.max(start, b.start) - start) / 60 * ROW_H,
-                      height: (Math.min(end, b.end) - Math.max(start, b.start)) / 60 * ROW_H,
+                      top: (Math.max(start, b.start) - start) / 60 * rowH,
+                      height: (Math.min(end, b.end) - Math.max(start, b.start)) / 60 * rowH,
                       background: "rgba(148, 153, 163, 0.18)", pointerEvents: "none",
                       borderTop: "1px solid rgba(163, 168, 176, 0.15)",
                       borderBottom: "1px solid rgba(163, 168, 176, 0.15)" }} />
@@ -131,8 +164,8 @@ export default function PublicTimeBlocking() {
                 {(groups[member.id]?.blocks || []).map(b => {
                   const position = groups[member.id].positions.get(b.id) || { column: 0, columns: 1 };
                   const columns = Math.max(1, position.columns);
-                  const top = (b.start - start) / 60 * ROW_H + 2;
-                  const height = Math.max(18, (b.end - b.start) / 60 * ROW_H - 4);
+                  const top = (b.start - start) / 60 * rowH + 2;
+                  const height = Math.max(6, (b.end - b.start) / 60 * rowH - 4);
                   const showTime = height >= 35;
                   const showParent = Boolean(b.parentTitle?.trim()) && height >= 50;
                   const titleLines = showTime ? Math.max(1, Math.min(3, Math.floor((height - (showParent ? 36 : 24)) / 12)))
