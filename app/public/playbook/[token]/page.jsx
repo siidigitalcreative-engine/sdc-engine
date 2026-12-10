@@ -236,7 +236,10 @@ export default function PublicPlaybookPage() {
 
   return (
     <main className="min-h-screen" style={{ background: C.page }}>
-      <div className="mx-auto px-5 sm:px-8 py-8" style={{ maxWidth: 1120 }}>
+      {/* A guide is a board and takes the whole width; a playbook reads better
+          at a column's width. */}
+      <div className="mx-auto px-5 sm:px-8 py-8"
+        style={{ maxWidth: playbook.board?.cards?.length ? "none" : 1120 }}>
         <header className="mb-7">
           <span className="inline-flex items-center justify-center rounded-2xl mb-4"
             style={{ width: 44, height: 44, background: "linear-gradient(135deg,#FFAA62 0%,#E53E30 100%)", color: "#fff" }}>
@@ -267,7 +270,7 @@ export default function PublicPlaybookPage() {
           <GuideBoard
             steps={playbook.board.cards}
             lines={playbook.board.lines || []}
-            height={700}
+            height="calc(100vh - 260px)"
             renderCard={(card) => (
               <div className="rounded-2xl px-3.5 py-3" style={{
                 height: "100%", overflow: "hidden",
