@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  ARROW_H, ARROW_W, CARD_MIN_H, CARD_W, GRID, arrowHead, boardBounds, cardHeight, routeLine,
+  ARROW_H, ARROW_W, CARD_MIN_H, CARD_W, GRID, boardBounds, cardHeight, routeLine,
 } from "./lib/guide-board";
 import { BRANCH_COLOR } from "./BranchConnector";
 
@@ -453,11 +453,15 @@ export default function GuideBoard({
                     }} />
                   );
                 })}
-                {/* one solid head, its tip on the card's edge */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={arrowHead(colour)} alt="" draggable={false} style={{
+                {/* One solid head, its tip on the card's edge. Drawn from the
+                    element's own borders rather than a picture, so nothing has
+                    to load for an arrow to appear. */}
+                <span aria-hidden="true" style={{
                   position: "absolute", left: route.arrow.x - ARROW_W / 2, top: route.arrow.y - ARROW_H,
-                  width: ARROW_W, height: ARROW_H, pointerEvents: "none",
+                  width: 0, height: 0, pointerEvents: "none",
+                  borderLeft: `${ARROW_W / 2}px solid transparent`,
+                  borderRight: `${ARROW_W / 2}px solid transparent`,
+                  borderTop: `${ARROW_H}px solid ${colour}`,
                 }} />
               </div>
             );
