@@ -166,6 +166,6 @@ select:not(.appearance-none) {
 
 /* The dot a line is pulled out of waits until the card is pointed at, so a
    board at rest is cards and lines and nothing else. */
-.tp-handle { opacity: 0; transition: opacity .12s ease; }
+.tp-handle { opacity: .22; transition: opacity .12s ease; }
 [data-card]:hover .tp-handle, .tp-handle:active { opacity: 1; }
-@media (hover: none) { .tp-handle { opacity: .55; } }
+@media (hover: none) { .tp-handle { opacity: .7; } }
