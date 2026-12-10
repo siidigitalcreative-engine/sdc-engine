@@ -1,5 +1,7 @@
 import { FONT_STACK } from "./print-fonts";
-import { CARD_W, PIC_W, boardBounds, cardLines, guessHeight, pictureHeight, routeLine } from "./guide-board";
+import {
+  ARROW_H, ARROW_W, CARD_W, PIC_W, arrowHead, boardBounds, cardLines, guessHeight, pictureHeight, routeLine,
+} from "./guide-board";
 
 /* The whole playbook board as one picture: the title, its details, and every
    stage. The plug library on the side is not part of the playbook, so it is
@@ -242,13 +244,10 @@ function buildBoardImage(payload) {
           return (
             <div key={`l${li}`} style={{ display: "flex", position: "absolute", left: 0, top: 0, width: bounds.width, height: bounds.height }}>
               {route.bars.map((b, i) => bar(`b${li}-${i}`, b.x, b.y, b.w, b.h, GUIDE.decision))}
-              <div style={{
-                position: "absolute", left: route.arrow.x - 7.7, top: route.arrow.y - 4.2, width: 9, height: 2,
-                backgroundColor: GUIDE.decision, transform: "rotate(45deg)",
-              }} />
-              <div style={{
-                position: "absolute", left: route.arrow.x - 1.3, top: route.arrow.y - 4.2, width: 9, height: 2,
-                backgroundColor: GUIDE.decision, transform: "rotate(-45deg)",
+              {/* the same solid head the board draws */}
+              <img src={arrowHead(GUIDE.decision)} width={ARROW_W} height={ARROW_H} style={{
+                position: "absolute", left: route.arrow.x - ARROW_W / 2, top: route.arrow.y - ARROW_H,
+                width: ARROW_W, height: ARROW_H,
               }} />
             </div>
           );
