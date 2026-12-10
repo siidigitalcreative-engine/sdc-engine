@@ -7,7 +7,13 @@ const C = {
 };
 
 const PAD = 26;
-const ROW_H = 46;
+const ROW_H = 46;                 // the height an hour is drawn at normally
+/* The day can be stretched on the screen so a five or ten minute block is
+   readable; the picture is stretched by the same ratio, so what is sent out
+   matches what was on the screen. The same applies to one person's day and to
+   everyone's. */
+const MIN_ZOOM = 0.6;
+const MAX_ZOOM = 4.4;
 const STANDARD_BREAKS = [
   { start: 12 * 60, end: 12 * 60 + 45, label: "Lunch Break" },
   { start: 15 * 60, end: 15 * 60 + 15, label: "Other Break" },
@@ -73,13 +79,15 @@ export function buildTimeBlockImage(payload = {}) {
   const dayStart = Number(payload.day?.start) || 7 * 60;
   const dayEnd = Number(payload.day?.end) || 20 * 60;
   const label = String(payload.label || "").slice(0, 70);
+  const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(payload.zoom) || 1));
+  const rowH = Math.round(ROW_H * zoom);
 
   const rows = [];
   for (let h = dayStart / 60; h < dayEnd / 60; h++) rows.push(h);
 
   const laneWidth = members.length === 1 ? SINGLE_LANE_W : MULTI_LANE_W;
   const W = PAD * 2 + GUTTER + Math.max(1, members.length) * laneWidth;
-  const H = PAD * 2 + 56 + HEAD_H + rows.length * ROW_H + 30;
+  const H = PAD * 2 + 56 + HEAD_H + rows.length * rowH + 30;
 
   const blocksFor = (id) => blocks.filter((b) => b.member === id);
   // Elapsed time: two blocks over the same hour are one hour of the day.
@@ -171,7 +179,7 @@ export function buildTimeBlockImage(payload = {}) {
         {/* hour rows */}
         <div style={{ display: "flex", flexDirection: "column", position: "relative" }}>
           {rows.map((h) => (
-            <div key={h} style={{ display: "flex", height: ROW_H, borderBottom: `1px solid ${C.border}` }}>
+            <div key={h} style={{ display: "flex", height: rowH, borderBottom: `1px solid ${C.border}` }}>
               <div style={{ display: "flex", width: GUTTER, flexShrink: 0, justifyContent: "flex-end",
                 padding: "5px 10px 0 0", borderRight: `1px solid ${C.border}`,
                 fontSize: 11, color: C.muted }}>{gutter(h)}</div>
@@ -188,8 +196,8 @@ export function buildTimeBlockImage(payload = {}) {
               top: 0, bottom: 0, left: GUTTER + i * laneWidth, width: laneWidth }}>
               {STANDARD_BREAKS.filter(b => b.end > dayStart && b.start < dayEnd).map(b => (
                 <div key={b.label} style={{ display: "flex", position: "absolute", left: 0, right: 0,
-                  top: (Math.max(b.start, dayStart) - dayStart) / 60 * ROW_H,
-                  height: (Math.min(b.end, dayEnd) - Math.max(b.start, dayStart)) / 60 * ROW_H,
+                  top: (Math.max(b.start, dayStart) - dayStart) / 60 * rowH,
+                  height: (Math.min(b.end, dayEnd) - Math.max(b.start, dayStart)) / 60 * rowH,
                   backgroundColor: "rgba(148, 153, 163, 0.18)",
                   borderTop: "1px solid rgba(163, 168, 176, 0.15)",
                   borderBottom: "1px solid rgba(163, 168, 176, 0.15)" }} />
@@ -197,8 +205,8 @@ export function buildTimeBlockImage(payload = {}) {
               {blocksFor(m.id).map((b) => {
                 const position = positionsByMember.get(m.id)?.get(b.id) || { column: 0, count: 1 };
                 const columnWidth = laneWidth / position.count;
-                const top = ((b.start - dayStart) / 60) * ROW_H + 2;
-                const height = Math.max(10, ((b.end - b.start) / 60) * ROW_H - 4);
+                const top = ((b.start - dayStart) / 60) * rowH + 2;
+                const height = Math.max(10, ((b.end - b.start) / 60) * rowH - 4);
                 const width = Math.max(24, columnWidth - 8);
                 const innerWidth = Math.max(20, width - 16);
                 // Use the same task-title typography for every member and card
