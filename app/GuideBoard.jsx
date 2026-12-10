@@ -45,7 +45,6 @@ export default function GuideBoard({
   const [moving, setMoving] = useState(null);     // { id, dx, dy, x, y }
   const [wire, setWire] = useState(null);         // { from, x, y, over }
   const [chosen, setChosen] = useState(null);     // the line a click picked out
-  const pan = useRef(null);
 
   const byId = new Map(steps.map((s) => [s.id, s]));
   const place = (step) => {
@@ -54,6 +53,18 @@ export default function GuideBoard({
   };
   const placed = steps.map(place);
   const bounds = boardBounds(placed);
+
+  /* The card a point on the board is inside, the last one drawn winning, which
+     is the one on top. Used when a line is let go of. */
+  const cardAt = useCallback((at) => {
+    for (let i = steps.length - 1; i >= 0; i -= 1) {
+      const step = steps[i];
+      const x = Number(step.x) || 0;
+      const y = Number(step.y) || 0;
+      if (at.x >= x && at.x <= x + CARD_W && at.y >= y && at.y <= y + cardHeight(step)) return step;
+    }
+    return null;
+  }, [steps]);
 
   /* Board coordinates from a pointer, so dropping a card and pulling a line
      both land where the pointer actually is, whatever the zoom. */
@@ -66,43 +77,60 @@ export default function GuideBoard({
     };
   }, [view]);
 
-  /* Dragging a card, and pulling a line out of one, both follow the pointer
-     on the window so they keep working past the edge of a card. */
+  /* One drag at a time, whatever kind: moving a card, pulling a line, or
+     pushing the board about. Held in a ref rather than in state, and listened
+     for from the moment the board is drawn, so letting go is never missed
+     because React had not caught up with the press yet. */
+  const gesture = useRef(null);
+
+  /* What the handlers below need, kept current without re-binding them. */
+  const latest = useRef({});
+  latest.current = { atPointer, cardAt, onMove, onConnect };
+
   useEffect(() => {
-    if (!moving && !wire && !pan.current) return undefined;
     const move = (event) => {
-      /* Read once, here: React runs the update below later, by which time the
-         pan may already have been let go of. */
-      const grab = pan.current;
-      if (grab) {
-        const x = grab.vx + (event.clientX - grab.sx);
-        const y = grab.vy + (event.clientY - grab.sy);
+      const g = gesture.current;
+      if (!g) return;
+      if (g.kind === "pan") {
+        const x = g.vx + (event.clientX - g.sx);
+        const y = g.vy + (event.clientY - g.sy);
         setView((v) => ({ ...v, x, y }));
         return;
       }
-      const at = atPointer(event);
-      if (moving) setMoving((m) => (m ? { ...m, x: snap(at.x - m.dx), y: snap(at.y - m.dy) } : m));
-      else if (wire) setWire((w) => (w ? { ...w, x: at.x, y: at.y } : w));
+      const at = latest.current.atPointer(event);
+      if (g.kind === "move") {
+        g.x = snap(at.x - g.dx);
+        g.y = snap(at.y - g.dy);
+        setMoving({ id: g.id, x: g.x, y: g.y });
+      } else {
+        setWire({ from: g.from, x: at.x, y: at.y });
+      }
     };
     const up = (event) => {
-      if (pan.current) { pan.current = null; return; }
-      if (moving) {
-        const done = moving;
+      const g = gesture.current;
+      gesture.current = null;
+      if (!g || g.kind === "pan") return;
+      if (g.kind === "move") {
         setMoving(null);
-        if (done.x !== done.was.x || done.y !== done.was.y) onMove?.(done.id, done.x, done.y);
+        if (g.x !== g.was.x || g.y !== g.was.y) latest.current.onMove?.(g.id, g.x, g.y);
         return;
       }
-      if (wire) {
-        const target = document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-card]");
-        const to = target?.getAttribute("data-card");
-        setWire(null);
-        if (to && to !== wire.from) onConnect?.(wire.from, to);
-      }
+      /* Which card the pointer is over, worked out from where the cards are
+         rather than from what the browser finds under the pointer: the line
+         being pulled lies under it too. */
+      const to = latest.current.cardAt(latest.current.atPointer(event))?.id;
+      setWire(null);
+      if (to && to !== g.from) latest.current.onConnect?.(g.from, to);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
-    return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
-  }, [moving, wire, atPointer, onMove, onConnect]);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, []);
 
   /* The wheel zooms about the pointer, so the board grows around what is being
      looked at rather than around its own corner. */
@@ -149,13 +177,26 @@ export default function GuideBoard({
     first.current = false;
     fit();
   }, [fit, steps.length]);
+  const fitRef = useRef(fit);
+  fitRef.current = fit;
   useEffect(() => {
     const el = frame.current;
     if (!el || typeof ResizeObserver === "undefined") return undefined;
-    const watch = new ResizeObserver(() => { if (!touched.current) fit(); });
+    let last = null;
+    /* Only a real change of size counts. Watching again whenever a card or a
+       line changed used to fit the board afresh each time, which shifted it
+       under the pointer in the middle of a drag. */
+    const watch = new ResizeObserver(([entry]) => {
+      const w = Math.round(entry.contentRect.width);
+      const h = Math.round(entry.contentRect.height);
+      const first = !last;
+      if (last && last.w === w && last.h === h) return;
+      last = { w, h };
+      if (!first && !touched.current) fitRef.current();
+    });
     watch.observe(el);
     return () => watch.disconnect();
-  }, [fit]);
+  }, []);
 
   const drawn = [];
   for (const line of lines) {
@@ -169,17 +210,24 @@ export default function GuideBoard({
   const picked = (line) => chosen && chosen.from === line.from && chosen.to === line.to;
 
   return (
+    /* Nothing on the board is text to select. Without this a drag highlights a
+       card's words, and the next press on top of that highlight starts the
+       browser's own drag of the selection, which cancels the pointer and loses
+       whatever was being drawn or moved. */
     <div className="relative rounded-2xl overflow-hidden"
-      style={{ height, minHeight: 440, border: "1px solid var(--border)", background: "var(--col)" }}>
+      onDragStart={(event) => event.preventDefault()}
+      style={{
+        height, minHeight: 440, border: "1px solid var(--border)", background: "var(--col)",
+        userSelect: "none", WebkitUserSelect: "none",
+      }}>
       <div ref={frame} className="absolute inset-0"
-        style={{ cursor: pan.current ? "grabbing" : "default", touchAction: "none" }}
+        style={{ touchAction: "none" }}
         onWheel={onWheel}
         onPointerDown={(event) => {
           if (event.target.closest("[data-card],[data-ui]")) return;
           setChosen(null);
           touched.current = true;
-          pan.current = { sx: event.clientX, sy: event.clientY, vx: view.x, vy: view.y };
-          setView((v) => ({ ...v }));            // a render, so the move handler is listening
+          gesture.current = { kind: "pan", sx: event.clientX, sy: event.clientY, vx: view.x, vy: view.y };
         }}
         onDoubleClick={(event) => {
           if (!editable || event.target.closest("[data-card],[data-ui]")) return;
@@ -236,14 +284,14 @@ export default function GuideBoard({
               <span aria-hidden="true" style={{
                 position: "absolute", left: x1, top: y1 - 1, width: length, height: 2,
                 background: BRANCH_COLOR, opacity: 0.8, transformOrigin: "0 50%",
-                transform: `rotate(${angle}deg)`,
+                transform: `rotate(${angle}deg)`, pointerEvents: "none",
               }} />
             );
           })()}
 
           {/* the cards */}
           {placed.map((step) => (
-            <div key={step.id} data-card={step.id}
+            <div key={step.id} data-card={step.id} draggable={false}
               style={{
                 position: "absolute", left: Number(step.x) || 0, top: Number(step.y) || 0,
                 width: CARD_W, height: cardHeight(step),
@@ -257,13 +305,15 @@ export default function GuideBoard({
                 /* Holding shift or alt draws a line from anywhere on the card
                    rather than moving it, for when the dots are fiddly. */
                 if (event.shiftKey || event.altKey) {
+                  gesture.current = { kind: "wire", from: step.id };
                   setWire({ from: step.id, x: at.x, y: at.y });
                   return;
                 }
-                setMoving({
-                  id: step.id, dx: at.x - (Number(step.x) || 0), dy: at.y - (Number(step.y) || 0),
-                  x: Number(step.x) || 0, y: Number(step.y) || 0, was: { x: Number(step.x) || 0, y: Number(step.y) || 0 },
-                });
+                const was = { x: Number(step.x) || 0, y: Number(step.y) || 0 };
+                gesture.current = {
+                  kind: "move", id: step.id, dx: at.x - was.x, dy: at.y - was.y, x: was.x, y: was.y, was,
+                };
+                setMoving({ id: step.id, ...was });
               }}>
               {/* Cut to the height the lines are drawn against, so a card
                   that outgrows it cannot push its own line off its edge. */}
@@ -280,6 +330,7 @@ export default function GuideBoard({
                       onPointerDown={(event) => {
                         event.stopPropagation();
                         const at = atPointer(event);
+                        gesture.current = { kind: "wire", from: step.id };
                         setWire({ from: step.id, x: at.x, y: at.y });
                       }}
                       style={{
