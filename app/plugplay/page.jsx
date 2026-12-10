@@ -608,6 +608,15 @@ function PlugPlayPageInner() {
       const drops = new Set([removeId]);
       if (lane?.section && lane.steps.length === 1) drops.add(lane.section.id);
       rest = list.filter((x) => !drops.has(x.id));
+      /* If the card held the front of a row, the card beside it takes over,
+         otherwise the rest of that row would slide up into the row above. */
+      const was = list.findIndex((x) => x.id === removeId);
+      if (was >= 0 && !list[was].beside) {
+        const after = list[was + 1];
+        if (after?.kind === "step" && after.beside) {
+          rest = rest.map((x) => (x.id === after.id ? { ...x, beside: false } : x));
+        }
+      }
       /* If the heading that went was the one holding a band open, the column
          after it takes its place rather than joining the band above. */
       if (lane?.section && drops.has(lane.section.id) && !lane.section.alongside) {
@@ -2415,7 +2424,10 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                       {row.map(({ item, index }) => (
                         <Fragment key={item.id}>
                           <div className="tp-fan-cell">{stepRow(item, index, branches ? BRANCH_H : ROW_GAP)}</div>
-                          {drag && drag.id !== item.id && besideTarget(index)}
+                          {/* A guide branches by dropping a card onto a card,
+                              so there is no "beside" target to compete with it
+                              and squeeze the cards while a drag is on. */}
+                          {drag && drag.id !== item.id && flow.type !== "guide" && besideTarget(index)}
                         </Fragment>
                       ))}
                     </div>
