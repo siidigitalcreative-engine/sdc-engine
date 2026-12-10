@@ -95,6 +95,7 @@ export default function GuideBoard({
   const onWheel = (event) => {
     if (!event.ctrlKey && !event.metaKey && !event.altKey) return;   // plain scrolling still scrolls the page
     event.preventDefault();
+    touched.current = true;
     const box = frame.current?.getBoundingClientRect();
     if (!box) return;
     const px = event.clientX - box.left;
@@ -105,29 +106,42 @@ export default function GuideBoard({
     });
   };
 
-  const zoomBy = (factor) => setView((v) => {
+  const zoomBy = (factor) => { touched.current = true; return setView((v) => {
     const box = frame.current?.getBoundingClientRect();
     const px = (box?.width || 0) / 2;
     const py = (box?.height || 0) / 2;
     const z = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, v.z * factor));
     return { z, x: px - ((px - v.x) / v.z) * z, y: py - ((py - v.y) / v.z) * z };
-  });
+  }); };
 
   /* Everything in view at once, which is how the board is opened and what the
      "fit" button goes back to. */
   const fit = useCallback(() => {
     const box = frame.current?.getBoundingClientRect();
     if (!box || !steps.length) return;
+    if (box.width < 80 || box.height < 80) return;
+    touched.current = false;
     const z = Math.max(MIN_ZOOM, Math.min(1, Math.min((box.width - 80) / bounds.width, (box.height - 80) / bounds.height)));
-    setView({ z, x: (box.width - bounds.width * z) / 2, y: 30 });
+    setView({ z, x: Math.max(20, (box.width - bounds.width * z) / 2), y: 30 });
   }, [steps.length, bounds.width, bounds.height]);
 
+  /* The board fits itself when it opens, and again when the space it has
+     changes — putting the plug library away, say — until the view is moved by
+     hand, after which it is left alone. */
   const first = useRef(true);
+  const touched = useRef(false);
   useLayoutEffect(() => {
     if (!first.current || !steps.length) return;
     first.current = false;
     fit();
   }, [fit, steps.length]);
+  useEffect(() => {
+    const el = frame.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const watch = new ResizeObserver(() => { if (!touched.current) fit(); });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [fit]);
 
   const drawn = [];
   for (const line of lines) {
@@ -141,13 +155,15 @@ export default function GuideBoard({
   const picked = (line) => chosen && chosen.from === line.from && chosen.to === line.to;
 
   return (
-    <div className="relative rounded-2xl overflow-hidden" style={{ height, border: "1px solid var(--border)", background: "var(--col)" }}>
+    <div className="relative rounded-2xl overflow-hidden"
+      style={{ height, minHeight: 440, border: "1px solid var(--border)", background: "var(--col)" }}>
       <div ref={frame} className="absolute inset-0"
         style={{ cursor: pan.current ? "grabbing" : "default", touchAction: "none" }}
         onWheel={onWheel}
         onPointerDown={(event) => {
           if (event.target.closest("[data-card],[data-ui]")) return;
           setChosen(null);
+          touched.current = true;
           pan.current = { sx: event.clientX, sy: event.clientY, vx: view.x, vy: view.y };
           setView((v) => ({ ...v }));            // a render, so the move handler is listening
         }}
