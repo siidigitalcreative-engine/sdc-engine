@@ -51,12 +51,26 @@ export default function Tables({ deptView, area = "lockers" }) {
   /* With nothing of ours waiting to go, whatever the server last said is what
      the table shows: this is how another person's change arrives. While a
      change of ours is unsaved it is left alone, so nothing types over you. */
+  const echoed = useRef(false);
   useEffect(() => {
     if (unsaved.current) return;
+    /* The answer to a save of our own is the table we just sent, give or take
+       what the server tidies up. Rebuilding from it would swap every object on
+       screen for an equal one, which is what moved the cursor out of an option
+       being named. Other people's changes still come through the read. */
+    if (echoed.current) { echoed.current = false; return; }
     const current = sheets.find((s) => s.id === currentId) || null;
-    setDraft(current
+    const next = current
       ? { name: current.name, note: current.note || "", columns: current.columns, rows: current.rows }
-      : null);
+      : null;
+    setDraft((was) => {
+      /* A save of our own answers with the very table that is on screen, and
+         so does the ten second read. Keeping what is already there in that
+         case stops the whole table being rebuilt under the cursor, which is
+         what made a field lose focus halfway through being typed in. */
+      if (was && next && JSON.stringify(was) === JSON.stringify(next)) return was;
+      return next;
+    });
   }, [sheets, currentId]);
 
   /* The Lockers page and the Print Hub each keep their own set of tables, so
@@ -148,6 +162,7 @@ export default function Tables({ deptView, area = "lockers" }) {
     if (!d || !id || !unsaved.current) return;
     unsaved.current = false;
     setSaveState("saving");
+    echoed.current = true;
     const body = await send("PATCH", {
       id,
       patch: { name: d.name.trim() || "Untitled table", note: d.note, columns: d.columns, rows: d.rows },
@@ -159,6 +174,7 @@ export default function Tables({ deptView, area = "lockers" }) {
       /* The write failed, so what is on screen is still the newer copy: keep
          it, say so, and try again shortly without needing another keystroke. */
       unsaved.current = true;
+      echoed.current = false;
       setSaveState("retry");
       clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => saveRef.current?.(), 5000);
