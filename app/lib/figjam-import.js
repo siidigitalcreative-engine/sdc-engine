@@ -279,11 +279,61 @@ const clean = (value) => String(value ?? "").trim().replace(/\s+/g, " ").slice(0
 /* Figma says why it refused, and that reason is worth passing on: a token
    without the right scope and a board nobody shared both read as "no", and
    they are fixed in different places. */
+/* How long Figma asked us to wait, in seconds, and in words a person can act
+   on. The header is on every refusal of this kind. */
+const waitOf = (res) => {
+  const seconds = Number(res.headers.get("retry-after"));
+  return Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : 0;
+};
+
+function inWords(seconds) {
+  if (seconds < 60) return `${seconds} second${seconds === 1 ? "" : "s"}`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} minute${Math.round(seconds / 60) === 1 ? "" : "s"}`;
+  if (seconds < 86400) return `${Math.round(seconds / 3600)} hour${Math.round(seconds / 3600) === 1 ? "" : "s"}`;
+  return `${Math.round(seconds / 86400)} day${Math.round(seconds / 86400) === 1 ? "" : "s"}`;
+}
+
+/* Reading a board costs three of Figma's strictest calls, and they are counted
+   against the token rather than the board: ten a minute on Pro, fifteen on
+   Org, twenty on Enterprise. So a refusal says how long Figma asked for, and
+   says plainly when the wait is long enough to mean the limit is a monthly
+   one, which is what a View or Collab seat gets. */
+function tooMany(res, said) {
+  const seconds = waitOf(res);
+  const seat = String(res.headers.get("x-figma-rate-limit-type") || "").toLowerCase();
+  const plan = String(res.headers.get("x-figma-plan-tier") || "").trim();
+
+  if (seat === "low" || seconds > 3600) {
+    return "Figma is holding these requests back, and the wait it asked for"
+      + (seconds ? ` is ${inWords(seconds)}` : " is a long one")
+      + ". That is the monthly allowance, which is what a View or Collab seat gets:"
+      + " the account behind FIGMA_TOKEN needs a Full or Dev seat to import boards.";
+  }
+  return `Figma is turning these requests away for a moment${plan ? ` on this ${plan} plan` : ""}.`
+    + (seconds
+      ? ` It asked for ${inWords(seconds)}, so try again after that.`
+      : " Try again in a minute.")
+    + (said ? ` Figma said: ${said}` : "");
+}
+
+const once = async (path, token) => fetch(`https://api.figma.com/v1/${path}`, {
+  headers: { "X-Figma-Token": token },
+  cache: "no-store",
+});
+
 const api = async (path, token) => {
-  const res = await fetch(`https://api.figma.com/v1/${path}`, {
-    headers: { "X-Figma-Token": token },
-    cache: "no-store",
-  });
+  let res = await once(path, token);
+
+  /* A short wait is simply waited out here rather than handed back as an
+     error, since a board import makes its calls one after another and often
+     only just crosses the line. */
+  if (res.status === 429) {
+    const seconds = waitOf(res);
+    if (seconds > 0 && seconds <= 8) {
+      await new Promise((done) => { setTimeout(done, seconds * 1000 + 250); });
+      res = await once(path, token);
+    }
+  }
   if (res.ok) return res.json();
 
   let said = "";
@@ -296,15 +346,39 @@ const api = async (path, token) => {
     res.status === 401 ? `Figma did not accept the token${said ? `: ${said}` : ""}. Check FIGMA_TOKEN was copied whole and has not expired.`
       : res.status === 403 ? `Figma refused that board${said ? `: ${said}` : ""}. The token's account has to be able to open it, and the token needs the file_content:read scope.`
         : res.status === 404 ? "No board was found at that link."
-          : res.status === 429 ? "Figma is turning these requests away for a moment. Try again shortly."
+          : res.status === 429 ? tooMany(res, said)
             : `Figma answered ${res.status}${said ? `: ${said}` : ""}.`;
 
   const error = new Error(message);
   error.status = res.status;
+  if (res.status === 429) error.retryAfter = waitOf(res);
   throw error;
 };
 
-export const fetchBoard = (key, token) => api(`files/${encodeURIComponent(key)}`, token);
+/* A board that was just read is held for a few minutes, so importing the same
+   link twice, or importing it again after fixing something on this side, does
+   not spend another of those scarce calls. The copy is only ever a few
+   minutes old, and the cache is per running instance rather than shared. */
+const held = new Map();
+const HOLD_MS = 5 * 60 * 1000;
+const HOLD_MAX = 4;                   // a FigJam file is large; a few is plenty
+
+export const fetchBoard = async (key, token) => {
+  const now = Date.now();
+  for (const [at, kept] of held) if (now - kept.at > HOLD_MS) held.delete(at);
+
+  const found = held.get(key);
+  if (found) return found.file;
+
+  const file = await api(`files/${encodeURIComponent(key)}`, token);
+  held.set(key, { at: now, file });
+  while (held.size > HOLD_MAX) held.delete(held.keys().next().value);
+  return file;
+};
+
+/* Taking a board out of the hold, for when the import is meant to pick up a
+   change somebody just made on the FigJam board itself. */
+export const forgetBoard = (key) => { held.delete(key); };
 
 /* Pictures are rendered by Figma and handed back as links that expire, which
    is why the caller copies them somewhere of its own straight away. */
