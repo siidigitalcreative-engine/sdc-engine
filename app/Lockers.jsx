@@ -529,7 +529,11 @@ export default function Lockers({ deptView }) {
   } : null);
   const team = (members || []).map(personCard).filter(Boolean);
   const owner = (members || []).find((m) => m.id === locker?.owner) || null;
-  const sender = personCard(currentMember) || personCard(owner);
+  /* The locker's own owner is the name on it: the picture and the message say
+     what the board says, whoever happens to be signed in while sending it. A
+     locker with no owner falls back to whoever is signed in, and a send can
+     still be put in anybody's name on the way out. */
+  const sender = personCard(owner) || personCard(currentMember);
   /* An owner from another department is not on this list, so it is added
      rather than letting the picker read as "no owner". */
   const owners = locker?.owner && !team.some((p) => p.id === locker.owner)
