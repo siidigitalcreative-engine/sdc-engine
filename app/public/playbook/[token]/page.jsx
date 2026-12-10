@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { Check, ChevronDown, ChevronRight, Clock, Lock, Puzzle } from "lucide-react";
 import BranchConnector, { BRANCH_COLOR as BRANCH } from "../../../BranchConnector";
 import GuideBoard from "../../../GuideBoard";
+import { PIC_MAX_H } from "../../../lib/guide-board";
 import StepMarker from "../../../StepMarker";
 
 /* A playbook behind a public link: the board, read only.
@@ -273,7 +274,6 @@ export default function PublicPlaybookPage() {
             height="calc(100vh - 260px)"
             renderCard={(card) => (
               <div className="rounded-2xl px-3.5 py-3" style={{
-                height: "100%", overflow: "hidden",
                 background: card.decision ? "rgba(224,169,60,0.06)" : C.card,
                 border: `1px ${card.decision ? "dashed" : "solid"} ${card.decision ? BRANCH : C.border}`,
               }}>
@@ -281,11 +281,23 @@ export default function PublicPlaybookPage() {
                   style={{ color: card.decision ? BRANCH : C.text2, background: card.decision ? "rgba(224,169,60,.14)" : C.col }}>
                   {card.decision ? "Decision" : "Step"}
                 </span>
-                <p className="text-[14px] font-semibold leading-snug mt-1.5" style={{ color: C.text }}>{card.title}</p>
+                <p className="text-[14px] font-semibold leading-snug mt-1.5"
+                  style={{ color: C.text, overflowWrap: "anywhere", wordBreak: "break-word" }}>{card.title}</p>
                 {card.desc ? (
-                  <p className="text-[12px] leading-snug mt-1" style={{ color: C.text2 }}>
-                    {card.desc.length > 110 ? `${card.desc.slice(0, 110)}…` : card.desc}
-                  </p>
+                  <p className="text-[12px] leading-snug mt-1" style={{
+                    color: C.text2, overflowWrap: "anywhere",
+                    display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden",
+                  }}>{card.desc}</p>
+                ) : null}
+                {card.images?.[0]?.url ? (
+                  <div className="relative mt-2 rounded-xl overflow-hidden" style={{ background: C.col, maxHeight: PIC_MAX_H }}>
+                    <img src={card.images[0].url} alt={card.images[0].caption || ""} draggable={false}
+                      style={{ display: "block", width: "100%", height: "auto", maxHeight: PIC_MAX_H, objectFit: "contain" }} />
+                    {card.images.length > 1 ? (
+                      <span className="absolute right-1.5 bottom-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-bold"
+                        style={{ background: "rgba(0,0,0,.62)", color: "#fff" }}>+{card.images.length - 1}</span>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
             )}
