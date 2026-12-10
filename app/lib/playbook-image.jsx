@@ -249,6 +249,17 @@ function buildBoardImage(payload) {
                 position: "absolute", left: route.arrow.x - ARROW_W / 2, top: route.arrow.y - ARROW_H,
                 width: ARROW_W, height: ARROW_H,
               }} />
+              {/* what the route is called, sitting on the line */}
+              {line.label ? (
+                <div style={{
+                  display: "flex", position: "absolute",
+                  left: route.at.x - Math.round(Math.min(150, clip(line.label, 11, 150).length * 6.2) / 2) - 8,
+                  top: route.at.y - 9, height: 18, alignItems: "center",
+                  paddingLeft: 7, paddingRight: 7, borderRadius: 999,
+                  backgroundColor: C.chip, border: `1px solid ${GUIDE.decision}`,
+                  fontSize: 11, fontWeight: 700, color: GUIDE.decision,
+                }}>{clip(line.label, 11, 150)}</div>
+              ) : null}
             </div>
           );
         })}
