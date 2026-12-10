@@ -132,7 +132,7 @@ const posterFrom = (url) => new Promise((resolve) => {
 });
 
 export default function Lockers({ deptView }) {
-  const { department } = useAuth();
+  const { department, currentMember, members } = useAuth();
   const { openLarkSend, larkPicker } = useLarkSend();
   const [lockers, setLockers] = useState([]);
   const [currentId, setCurrentId] = useState("");
@@ -521,7 +521,22 @@ export default function Lockers({ deptView }) {
      decode one, which is why every video came out as a grey VIDEO box. So a
      still is taken from each video here, in the browser that already has it,
      and sent as the card's picture. */
-  const exportPayload = async () => {
+  /* Who a locker belongs to, and who a send is from. The owner is kept on the
+     locker; a send is from whoever is signed in, falling back to the owner
+     when the app does not know who that is. */
+  const personCard = (member) => (member ? {
+    id: member.id, name: member.name, i: member.i, c: member.c, role: member.role || "",
+  } : null);
+  const team = (members || []).map(personCard).filter(Boolean);
+  const owner = (members || []).find((m) => m.id === locker?.owner) || null;
+  const sender = personCard(currentMember) || personCard(owner);
+  /* An owner from another department is not on this list, so it is added
+     rather than letting the picker read as "no owner". */
+  const owners = locker?.owner && !team.some((p) => p.id === locker.owner)
+    ? [...team, { id: locker.owner, name: "Someone in another department" }]
+    : team;
+
+  const exportPayload = async ({ sentBy = sender } = {}) => {
     const items = locker?.items || [];
 
     const posters = new Map();
@@ -556,6 +571,10 @@ export default function Lockers({ deptView }) {
         }),
       },
       stamp: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
+      /* Drawn on the picture and named on the Lark message. Whoever is
+         signed in, or else whoever the locker belongs to, and null when the
+         person sending it chose not to be named. */
+      sentBy: sentBy || null,
       /* Only when sharing is on. A link to a board whose sharing is off would
          just give whoever opened it the "not available" page. */
       shareUrl: locker?.share?.enabled && typeof window !== "undefined"
@@ -600,6 +619,10 @@ export default function Lockers({ deptView }) {
         label: locker.share?.enabled
           ? `${locker.name || "this locker"}, with its public link`
           : (locker.name || "this locker"),
+        /* The group is told who it came from, and the picture carries the
+           same name and avatar. Changed or turned off on the way out. */
+        sender,
+        people: team.length ? team : (sender ? [sender] : []),
       });
     } finally {
       setBusy(false);
@@ -681,6 +704,25 @@ export default function Lockers({ deptView }) {
                   onBlur={(e) => { if (e.target.value !== locker.brand) send("PATCH", { id: locker.id, patch: { brand: e.target.value } }); }}
                   className="bg-transparent outline-none text-xs w-full"
                   style={{ color: "var(--muted)" }} />
+
+                {/* Whose locker this is. It starts as whoever made it, and it
+                    is the name a send falls back to when nobody is signed in. */}
+                <div className="flex items-center gap-1.5 mt-1.5">
+                  <span className="h-5 w-5 rounded-full flex items-center justify-center text-[9px] font-bold shrink-0"
+                    style={{ background: owner?.c || "var(--col)", color: owner ? "#fff" : "var(--faint)" }}>
+                    {owner?.i || "?"}
+                  </span>
+                  <select value={locker.owner || ""} disabled={busy}
+                    onChange={(e) => send("PATCH", { id: locker.id, patch: { owner: e.target.value } })}
+                    title="Who this locker belongs to"
+                    className="bg-transparent outline-none text-[11px] cursor-pointer"
+                    style={{ color: "var(--text-2)" }}>
+                    <option value="">No owner</option>
+                    {owners.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
 
                 {/* Where this ad is already live. Ticking one shows it as a
                     label here and on the shared link. */}
