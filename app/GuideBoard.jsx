@@ -84,6 +84,28 @@ export default function GuideBoard({
      because React had not caught up with the press yet. */
   const gesture = useRef(null);
 
+  /* A line waiting for its second card. Pressing a dot and letting go without
+     dragging leaves the line hanging on the pointer; the next card clicked
+     finishes it. Dragging all the way is quicker, but this needs nothing of
+     the browser beyond two clicks, so it works where a drag is interfered
+     with. Escape, or a click on the board itself, drops it. */
+  const armed = useRef(null);
+  const [arming, setArming] = useState(null);     // the same, for drawing
+
+  const finish = useCallback((to) => {
+    const hanging = armed.current;
+    armed.current = null;
+    setArming(null);
+    setWire(null);
+    if (hanging && to && to !== hanging.from) latest.current.onConnect?.(hanging.from, to);
+  }, []);
+
+  const letGo = useCallback(() => {
+    armed.current = null;
+    setArming(null);
+    setWire(null);
+  }, []);
+
   /* What the handlers below need, kept current without re-binding them. */
   const latest = useRef({});
   latest.current = { atPointer, cardAt, onMove, onConnect };
@@ -91,7 +113,15 @@ export default function GuideBoard({
   useEffect(() => {
     const move = (event) => {
       const g = gesture.current;
-      if (!g) return;
+      if (!g) {
+        /* A line hanging on the pointer, waiting for the card to finish it. */
+        const hanging = armed.current;
+        if (hanging) {
+          const at = latest.current.atPointer(event);
+          setWire({ from: hanging.from, edge: hanging.edge, x: at.x, y: at.y });
+        }
+        return;
+      }
       if (g.kind === "pan") {
         const x = g.vx + (event.clientX - g.sx);
         const y = g.vy + (event.clientY - g.sy);
@@ -123,18 +153,24 @@ export default function GuideBoard({
       const to = latest.current.cardAt(latest.current.atPointer(event))?.id
         || under?.closest("[data-card]")?.getAttribute("data-card")
         || null;
-      setWire(null);
-      if (to && to !== g.from) latest.current.onConnect?.(g.from, to);
+      if (to && to !== g.from) { setWire(null); latest.current.onConnect?.(g.from, to); return; }
+      /* Let go without reaching a card: the line stays on the pointer rather
+         than being thrown away, and the next card clicked finishes it. */
+      armed.current = { from: g.from, edge: g.edge };
+      setArming({ from: g.from });
     };
+    const key = (event) => { if (event.key === "Escape") letGo(); };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
+    window.addEventListener("keydown", key);
     return () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
+      window.removeEventListener("keydown", key);
     };
-  }, []);
+  }, [letGo]);
 
   /* The wheel zooms about the pointer, so the board grows around what is being
      looked at rather than around its own corner. */
@@ -228,7 +264,11 @@ export default function GuideBoard({
         style={{ touchAction: "none" }}
         onWheel={onWheel}
         onPointerDown={(event) => {
-          if (event.target.closest("[data-card],[data-ui]")) return;
+          if (event.target.closest("[data-card]")) return;
+          /* Anywhere but a card drops a line left hanging, whatever is there,
+             so one can never be left stuck to the pointer. */
+          if (armed.current) { letGo(); return; }
+          if (event.target.closest("[data-ui]")) return;
           setChosen(null);
           touched.current = true;
           gesture.current = { kind: "pan", sx: event.clientX, sy: event.clientY, vx: view.x, vy: view.y };
@@ -306,6 +346,8 @@ export default function GuideBoard({
                 if (!editable || event.button !== 0) return;
                 if (event.target.closest("button,a,input,textarea,select,[data-handle]")) return;
                 event.preventDefault();            // no native drag, no selection
+                /* A line is hanging on the pointer: this card finishes it. */
+                if (armed.current) { event.stopPropagation(); finish(step.id); return; }
                 const at = atPointer(event);
                 /* Holding shift or alt draws a line from anywhere on the card
                    rather than moving it, for when the dots are fiddly. */
@@ -336,6 +378,7 @@ export default function GuideBoard({
                       onPointerDown={(event) => {
                         event.stopPropagation();
                         event.preventDefault();          // no native drag, no selection
+                        if (armed.current) { finish(step.id); return; }
                         const at = atPointer(event);
                         const edge = side.from(cardHeight(step));
                         gesture.current = { kind: "wire", from: step.id, edge };
@@ -374,10 +417,16 @@ export default function GuideBoard({
         <button onClick={() => zoomBy(1.2)} className="tp-ib h-7 w-7 rounded-lg text-sm" style={{ color: "var(--text-2)" }}>+</button>
         <button onClick={fit} className="tp-ib h-7 rounded-lg px-2 text-[11px] font-medium" style={{ color: "var(--text-2)" }}>Fit</button>
       </div>
+      {editable && arming && (
+        <p data-ui="arming" className="absolute left-1/2 top-3 -translate-x-1/2 text-[11.5px] font-semibold px-3 py-1.5 rounded-full"
+          style={{ background: "rgba(224,169,60,.16)", border: `1px solid ${BRANCH_COLOR}`, color: BRANCH_COLOR }}>
+          Now click the card this line goes to · Esc to drop it
+        </p>
+      )}
       {editable && (
         <p data-ui="hint" className="absolute right-3 bottom-3 text-[11px] px-2 py-1 rounded-lg"
           style={{ background: "var(--card)", border: "1px solid var(--border)", color: "var(--muted)" }}>
-          Drag a dot on a card onto another to connect, or shift-drag the card itself · double-click the board for a new card
+          Click a dot on a card, then click the card it goes to · or drag between them · double-click the board for a new card
         </p>
       )}
     </div>
