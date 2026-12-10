@@ -12,7 +12,7 @@ import { itemsFromGraph, linksFromItems, livingLinks } from "../lib/flow-graph";
 import { normalizeTools, toolIcon, toolNameFrom, withScheme } from "../lib/tool-links";
 import { upload as uploadToBlob } from "@vercel/blob/client";
 import { useLarkSend } from "../LarkSend";
-import BranchConnector, { BRANCH_H } from "../BranchConnector";
+import BranchConnector, { BRANCH_COLOR, BRANCH_H } from "../BranchConnector";
 import StepMarker from "../StepMarker";
 
 const ACCENT = "linear-gradient(135deg,#FFAA62 0%,#E53E30 100%)";
@@ -2344,6 +2344,16 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
 
       {stages.map((stage, si) => {
         const fanned = stage.lanes.length > 1;
+        /* The band below is reached by a line out of this stage, so this
+           stage ends flush: a spacer under its last card would cut it. */
+        const feedsRoutes = flow.type === "guide" && (stages[si + 1]?.lanes.length || 0) > 1;
+        /* And out of one column of it in particular: the one whose last card
+           is the question that band is named after. That column carries the
+           line down to the foot of the band, so nothing is left unjoined. */
+        const askedBelow = feedsRoutes
+          ? bandRoute(stages[si + 1].lanes.map((ln) => ln.section?.label || "")) : "";
+        const tailLane = !askedBelow || !fanned ? -1 : stage.lanes.findIndex((ln) =>
+          String(ln.steps[ln.steps.length - 1]?.item?.title || "").trim() === askedBelow);
         /* In a guide, lanes are the routes out of a decision rather than work
            running at the same time: the connector above says which decision,
            and nothing here is scheduled or boxed. */
@@ -2374,11 +2384,12 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
         const lanes = (
           <div className={fanned ? "tp-stage" : undefined} style={fanned
             ? {
-              display: "flex", gap: 14, alignItems: "flex-start", overflowX: "auto",
+              display: "flex", gap: 14, overflowX: "auto",
+              alignItems: tailLane >= 0 ? "stretch" : "flex-start",
               ...(routes ? { paddingTop: 48, marginTop: -48 } : {}),
             }
             : undefined}>
-            {stage.lanes.map((lane) => {
+            {stage.lanes.map((lane, li) => {
               /* Three ways a section's cards are not drawn: this person folded
                  it away, it is locked behind a PIN they have not entered, or
                  it is not theirs to see. Only the first is their own doing. */
@@ -2397,7 +2408,9 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
               ) : null;
               return (
               <div key={lane.section?.id || `lane${lane.index}`} className={fanned ? "tp-stage-lane" : undefined}
-                style={fanned ? { flex: "1 1 0", minWidth: 300, position: "relative" } : undefined}>
+                style={fanned
+                  ? { flex: "1 1 0", minWidth: 300, position: "relative", display: "flex", flexDirection: "column" }
+                  : undefined}>
                 {/* A route's heading would cut the connector, so it waits above
                     the column until the column is pointed at, and brings its
                     controls with it. */}
@@ -2419,9 +2432,11 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                     {laneStrip(sec, away, lane.steps.length)}
                   </div>
                 ) : (<>
+                {/* A route column starts at its first card: the connector
+                    above has to land on it, so no spacer comes between. */}
                 <div style={{ position: "relative" }}>
                   {railThrough}
-                  {zone(lane.index + 1)}
+                  {!routes && zone(lane.index + 1)}
                 </div>
                 {rowsOf(lane.steps).map((row, ri, allRows) => {
                   const nextRow = allRows[ri + 1] || [];
@@ -2447,11 +2462,18 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                           gap to its branch cards. Do not add the normal 18px
                           row spacer after it; keep the drop target expandable
                           while dragging. */}
-                      {zone(row[row.length - 1].index + 1, branches ? 0 : ROW_GAP)}
+                      {zone(row[row.length - 1].index + 1,
+                        branches || (feedsRoutes && ri === allRows.length - 1) ? 0 : ROW_GAP)}
                     </Fragment>
                   );
                 })}
                 </>)}
+                {li === tailLane && (
+                  <span aria-hidden="true" style={{
+                    flex: "1 1 auto", width: 2, minHeight: 0, alignSelf: "center",
+                    background: BRANCH_COLOR, marginBottom: -1,
+                  }} />
+                )}
               </div>
               );
             })}
