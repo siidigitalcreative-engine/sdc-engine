@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CARD_W, GRID, boardBounds, cardHeight, routeLine } from "./lib/guide-board";
+import { CARD_MIN_H, CARD_W, GRID, boardBounds, cardHeight, routeLine } from "./lib/guide-board";
 import { BRANCH_COLOR } from "./BranchConnector";
 
 /* A guide drawn as a board.
@@ -58,6 +58,59 @@ export default function GuideBoard({
   const [picked, setPicked] = useState({ cards: [], lines: [] });
   const [undoable, setUndoable] = useState(0);    // a delete that can still be taken back
 
+  /* How tall each card actually turned out, measured from the card on the
+     screen rather than reckoned from what it holds. A title that wraps onto
+     another line, or a picture that has just finished loading, changes a
+     card's height; everything drawn against a card edge - its lines, its dots,
+     the box that catches a click - is drawn against this, so nothing is ever
+     left hanging off a card that has grown. */
+  const [sizes, setSizes] = useState({});
+  const measured = useRef({});
+  const watcher = useRef(null);
+  const watched = useRef(new Set());
+
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver((entries) => {
+      let moved = false;
+      for (const entry of entries) {
+        const id = entry.target.getAttribute("data-card");
+        const h = Math.round(entry.borderBoxSize?.[0]?.blockSize ?? entry.target.offsetHeight);
+        if (!id || !h) continue;
+        if (measured.current[id] !== h) { measured.current[id] = h; moved = true; }
+      }
+      if (moved) setSizes({ ...measured.current });
+    });
+    watcher.current = observer;
+    for (const el of watched.current) observer.observe(el);
+    return () => { observer.disconnect(); watcher.current = null; };
+  }, []);
+
+  /* Cards that have left the board stop being watched and stop being measured,
+     so neither the list nor the sizes grow for ever. */
+  useEffect(() => {
+    for (const el of [...watched.current]) {
+      if (el.isConnected) continue;
+      watcher.current?.unobserve(el);
+      watched.current.delete(el);
+    }
+    const here = new Set(steps.map((s) => s.id));
+    const stale = Object.keys(measured.current).filter((id) => !here.has(id));
+    if (!stale.length) return;
+    stale.forEach((id) => { delete measured.current[id]; });
+    setSizes({ ...measured.current });
+  }, [steps]);
+
+  const watch = useCallback((el) => {
+    if (!el || watched.current.has(el)) return;
+    watched.current.add(el);
+    watcher.current?.observe(el);
+  }, []);
+
+  /* A card's height: what it measured, or what it is reckoned to be until the
+     first measurement comes back. */
+  const tall = useCallback((step) => sizes[step?.id] || cardHeight(step), [sizes]);
+
   const byId = new Map(steps.map((s) => [s.id, s]));
   const chosenCards = new Set(picked.cards);
   const chosenLines = new Set(picked.lines.map(key));
@@ -71,7 +124,7 @@ export default function GuideBoard({
     return step;
   };
   const placed = steps.map(place);
-  const bounds = boardBounds(placed);
+  const bounds = boardBounds(placed, sizes);
 
   /* The card a point on the board is inside, the last one drawn winning. */
   const cardAt = useCallback((at) => {
@@ -79,10 +132,10 @@ export default function GuideBoard({
       const step = steps[i];
       const x = Number(step.x) || 0;
       const y = Number(step.y) || 0;
-      if (at.x >= x && at.x <= x + CARD_W && at.y >= y && at.y <= y + cardHeight(step)) return step;
+      if (at.x >= x && at.x <= x + CARD_W && at.y >= y && at.y <= y + (sizes[step.id] || cardHeight(step))) return step;
     }
     return null;
-  }, [steps]);
+  }, [steps, sizes]);
 
   /* Board coordinates from a pointer, so everything lands where the pointer
      actually is, whatever the zoom. */
@@ -108,7 +161,7 @@ export default function GuideBoard({
   const [arming, setArming] = useState(null);
 
   const latest = useRef({});
-  latest.current = { atPointer, cardAt, onMoveMany, onConnect, onDelete, steps, lines, picked, editable };
+  latest.current = { atPointer, cardAt, onMoveMany, onConnect, onDelete, steps, lines, picked, editable, sizes };
 
   const letGo = useCallback(() => { armed.current = null; setArming(null); setWire(null); }, []);
 
@@ -123,16 +176,16 @@ export default function GuideBoard({
   /* Everything the gathering box touches: a card it overlaps, and a line any
      run of which it crosses. */
   const gather = useCallback((rect) => {
-    const { steps: all, lines: joins } = latest.current;
+    const { steps: all, lines: joins, sizes: high } = latest.current;
     const spots = new Map(all.map((s) => [s.id, s]));
     const cards = all
-      .filter((s) => overlaps(rect, { x: Number(s.x) || 0, y: Number(s.y) || 0, w: CARD_W, h: cardHeight(s) }))
+      .filter((s) => overlaps(rect, { x: Number(s.x) || 0, y: Number(s.y) || 0, w: CARD_W, h: high[s.id] || cardHeight(s) }))
       .map((s) => s.id);
     const hit = (joins || []).filter((line) => {
       const from = spots.get(line.from);
       const to = spots.get(line.to);
       if (!from || !to) return false;
-      return routeLine(from, to).bars.some((bar) => overlaps(rect, { x: bar.x, y: bar.y, w: bar.w, h: bar.h }));
+      return routeLine(from, to, high).bars.some((bar) => overlaps(rect, { x: bar.x, y: bar.y, w: bar.w, h: bar.h }));
     });
     setPicked({ cards, lines: hit.map(({ from, to }) => ({ from, to })) });
   }, []);
@@ -328,7 +381,7 @@ export default function GuideBoard({
     const from = byId.get(line.from);
     const to = byId.get(line.to);
     if (!from || !to) continue;
-    drawn.push({ line, route: routeLine(place(from), place(to)) });
+    drawn.push({ line, route: routeLine(place(from), place(to), sizes) });
   }
 
   const count = picked.cards.length + picked.lines.length;
@@ -374,7 +427,14 @@ export default function GuideBoard({
             const colour = on ? "#E5536E" : BRANCH_COLOR;
             return (
               <div key={key(line)} data-ui="line">
-                {route.bars.map((bar, i) => (
+                {route.bars.map((bar, i) => {
+                  /* Room to catch a click is added across the line, never
+                     along it, so a run still ends exactly where it meets the
+                     next one and no corner carries a stub past the turn. */
+                  const upright = bar.h >= bar.w;
+                  const padX = editable && upright ? 3 : 0;
+                  const padY = editable && !upright ? 3 : 0;
+                  return (
                   <span key={i} onPointerDown={(event) => {
                     if (!editable) return;
                     event.stopPropagation();
@@ -383,13 +443,14 @@ export default function GuideBoard({
                       : { cards: [], lines: [{ from: line.from, to: line.to }] }));
                   }}
                     style={{
-                      position: "absolute", left: bar.x - (editable ? 3 : 0), top: bar.y - (editable ? 3 : 0),
-                      width: bar.w + (editable ? 6 : 0), height: bar.h + (editable ? 6 : 0),
+                      position: "absolute", left: bar.x - padX, top: bar.y - padY,
+                      width: bar.w + padX * 2, height: bar.h + padY * 2,
                       cursor: editable ? "pointer" : "default",
                       /* The bar itself is two pixels; the rest is room to hit it. */
-                      background: `linear-gradient(${bar.w > bar.h ? "180deg" : "90deg"}, transparent calc(50% - 1px), ${colour} calc(50% - 1px), ${colour} calc(50% + 1px), transparent calc(50% + 1px))`,
+                      background: `linear-gradient(${upright ? "90deg" : "180deg"}, transparent calc(50% - 1px), ${colour} calc(50% - 1px), ${colour} calc(50% + 1px), transparent calc(50% + 1px))`,
                     }} />
-                ))}
+                  );
+                })}
                 <span aria-hidden="true" style={{
                   position: "absolute", left: route.arrow.x - 7.7, top: route.arrow.y - 4.2, width: 9, height: 2,
                   background: colour, transform: "rotate(45deg)",
@@ -406,7 +467,7 @@ export default function GuideBoard({
           {wire && (() => {
             const from = byId.get(wire.from);
             if (!from) return null;
-            const edge = wire.edge || { dx: CARD_W / 2, dy: cardHeight(from) };
+            const edge = wire.edge || { dx: CARD_W / 2, dy: tall(from) };
             const x1 = (Number(from.x) || 0) + edge.dx;
             const y1 = (Number(from.y) || 0) + edge.dy;
             const length = Math.hypot(wire.x - x1, wire.y - y1);
@@ -430,10 +491,10 @@ export default function GuideBoard({
 
           {/* the cards */}
           {placed.map((step) => (
-            <div key={step.id} data-card={step.id} draggable={false}
+            <div key={step.id} data-card={step.id} ref={watch} draggable={false}
               style={{
                 position: "absolute", left: Number(step.x) || 0, top: Number(step.y) || 0,
-                width: CARD_W, height: cardHeight(step),
+                width: CARD_W, minHeight: CARD_MIN_H,
                 cursor: editable ? "grab" : "default",
                 zIndex: moving?.ids.includes(step.id) ? 3 : 1,
               }}
@@ -446,7 +507,7 @@ export default function GuideBoard({
                 /* Alt draws a line from anywhere on the card; shift is for
                    gathering cards up, as it is everywhere else. */
                 if (event.altKey) {
-                  const edge = { dx: CARD_W / 2, dy: cardHeight(step) };
+                  const edge = { dx: CARD_W / 2, dy: tall(step) };
                   gesture.current = { kind: "wire", from: step.id, edge, sx: event.clientX, sy: event.clientY };
                   setWire({ from: step.id, edge, x: at.x, y: at.y });
                   return;
@@ -468,9 +529,11 @@ export default function GuideBoard({
                 };
                 setMoving({ ids, by: { dx: 0, dy: 0 } });
               }}>
-              {/* Cut to the height the lines are drawn against, so a card that
-                  outgrows it cannot push its own line off its edge. */}
-              <div style={{ height: "100%", overflow: "hidden" }}>{renderCard(step)}</div>
+              {/* The card is as tall as what it holds: a title wraps rather
+                  than being cut, and a picture keeps its own proportions. The
+                  card is measured as it is drawn, so its lines and its dots
+                  follow it. */}
+              {renderCard(step)}
               {chosenCards.has(step.id) && (
                 <span aria-hidden="true" style={{
                   position: "absolute", inset: -3, borderRadius: 19,
@@ -487,7 +550,7 @@ export default function GuideBoard({
                         event.preventDefault();
                         if (armed.current) { finish(step.id); return; }
                         const at = atPointer(event);
-                        const edge = side.from(cardHeight(step));
+                        const edge = side.from(tall(step));
                         gesture.current = { kind: "wire", from: step.id, edge, sx: event.clientX, sy: event.clientY };
                         setWire({ from: step.id, edge, x: at.x, y: at.y });
                       }}
@@ -495,7 +558,7 @@ export default function GuideBoard({
                         position: "absolute", width: GRAB, height: GRAB, cursor: "crosshair",
                         display: "flex", alignItems: "center", justifyContent: "center",
                         transform: `scale(${1 / view.z})`, transformOrigin: "center",
-                        ...side.at(cardHeight(step)),
+                        ...side.at(tall(step)),
                       }}>
                       <span style={{
                         width: DOT, height: DOT, borderRadius: DOT, background: BRANCH_COLOR,
