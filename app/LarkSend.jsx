@@ -32,13 +32,18 @@ export function useLarkSend({ onSent } = {}) {
     }
   }, []);
 
-  const openLarkSend = useCallback((endpoint, payload, { label = "this", kind = "tasks" } = {}) => {
+  /* `sender` is who the send is from, and `people` is the team it can be
+     changed to. A page that passes neither sends exactly as it always did. */
+  const openLarkSend = useCallback((endpoint, payload, { label = "this", kind = "tasks", sender = null, people = [] } = {}) => {
     setError("");
-    setRequest({ endpoint, payload, label, kind, ...(endpoint === "/api/lark/pricing-image" && payload?.shareUrl ? { linkMessage: payload.rowOnly ? "Open the record:" : "Open the table:" } : {}) });
+    setRequest({
+      endpoint, payload, label, kind, sender, people,
+      ...(endpoint === "/api/lark/pricing-image" && payload?.shareUrl ? { linkMessage: payload.rowOnly ? "Open the record:" : "Open the table:" } : {}),
+    });
     loadTargets(kind);
   }, [loadTargets]);
 
-  const send = useCallback(async (target) => {
+  const send = useCallback(async (target, sentBy) => {
     if (!request) return;
     setSending(true);
     setError("");
@@ -46,7 +51,13 @@ export function useLarkSend({ onSent } = {}) {
       const res = await fetch(request.endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...request.payload, target, ...(request.linkMessage !== undefined ? { linkMessage: request.linkMessage } : {}) }),
+        body: JSON.stringify({
+          ...request.payload, target,
+          /* Named on the message and drawn on the picture. Left out entirely
+             when the person sending it chose not to be named. */
+          sentBy: sentBy || null,
+          ...(request.linkMessage !== undefined ? { linkMessage: request.linkMessage } : {}),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Unable to send to Lark.");
@@ -66,6 +77,8 @@ export function useLarkSend({ onSent } = {}) {
       onLinkMessageChange={(value) => setRequest((prev) => prev ? { ...prev, linkMessage: value } : prev)}
       kind={request.kind}
       label={request.label}
+      sender={request.sender}
+      people={request.people}
       sending={sending}
       error={error}
       onError={setError}
@@ -78,9 +91,14 @@ export function useLarkSend({ onSent } = {}) {
   return { openLarkSend, larkPicker, larkSending: sending };
 }
 
-export function LarkPicker({ targets, kind, label, sending, error, onError, onClose, onSend, onRefresh, linkMessage, onLinkMessageChange }) {
+export function LarkPicker({ targets, kind, label, sender, people = [], sending, error, onError, onClose, onSend, onRefresh, linkMessage, onLinkMessageChange }) {
   const preferred = targets.find((t) => t.isDefault) || targets[0];
   const [choice, setChoice] = useState(preferred?.id || "default");
+  /* Who the group is told it came from. It starts as whoever is signed in,
+     can be changed to anyone on the team, and can be left off. */
+  const [named, setNamed] = useState(Boolean(sender));
+  const [who, setWho] = useState(sender?.id || "");
+  const from = people.find((p) => p.id === who) || sender || null;
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
   const [name, setName] = useState("");
@@ -223,6 +241,34 @@ export function LarkPicker({ targets, kind, label, sending, error, onError, onCl
           </div>
         )}
 
+        {/* Who it is from: named on the message and drawn on the picture. */}
+        {sender && (
+          <div className="mt-4 rounded-xl px-3 py-2.5" style={{ background: "var(--col)", border: "1px solid var(--border)" }}>
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input type="checkbox" checked={named} onChange={(e) => setNamed(e.target.checked)}
+                disabled={sending} style={{ accentColor: "#F0784B" }} />
+              <span className="text-sm font-medium" style={{ color: "var(--text)" }}>Say who sent it</span>
+              {named && from && (
+                <span className="ml-auto inline-flex items-center gap-1.5">
+                  <span className="h-6 w-6 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0"
+                    style={{ background: from.c || "#7C6FF0", color: "#fff" }}>{from.i || "?"}</span>
+                  <span className="text-xs" style={{ color: "var(--text-2)" }}>Sent by {from.name}</span>
+                </span>
+              )}
+            </label>
+
+            {named && people.length > 1 && (
+              <select value={who} onChange={(e) => setWho(e.target.value)} disabled={sending}
+                className="mt-2 w-full rounded-lg px-2.5 py-2 text-sm outline-none"
+                style={{ background: "var(--card)", border: "1px solid var(--border)", color: "var(--text)" }}>
+                {people.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}{p.role ? ` · ${p.role}` : ""}</option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
+
         {linkMessage !== undefined && (
           <label className="flex flex-col gap-1.5 mt-4">
             <span className="text-xs font-medium" style={{ color: "var(--text-2)" }}>Message before public link</span>
@@ -235,7 +281,8 @@ export function LarkPicker({ targets, kind, label, sending, error, onError, onCl
         {error && <p className="text-xs mt-2.5" style={{ color: "#E5536E" }}>{error}</p>}
 
         <div className="flex gap-2 mt-4">
-          <button type="button" disabled={sending || !targets.length} onClick={() => onSend(choice)}
+          <button type="button" disabled={sending || !targets.length}
+            onClick={() => onSend(choice, named && from ? from : null)}
             className="rounded-full px-4 py-2 text-sm font-semibold disabled:opacity-50"
             style={{ background: ACCENT_GRAD, color: ON_ACCENT }}>
             {sending ? "Sending…" : "Send"}
