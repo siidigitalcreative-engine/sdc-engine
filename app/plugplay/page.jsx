@@ -272,6 +272,10 @@ function PlugPlayPageInner() {
 
   const canvasRef = useRef(null);
   const flowsEtag = useRef(null);
+  /* Counts the changes of our own that have landed. A read started before one
+     of them answers with the list as it was, so it is thrown away rather than
+     putting a deleted playbook back on screen. */
+  const flowsGen = useRef(0);
 
   /* A playbook is kept in the file of the department it was made in, and shows
      up for every department named on it. Every save says which file it came
@@ -362,6 +366,7 @@ function PlugPlayPageInner() {
   const refreshFlows = useCallback(async () => {
     if (pendingRef.current || inflightRef.current) return;   // never overwrite unsaved work
     if (document.visibilityState === "hidden") return;
+    const at = flowsGen.current;
     try {
       const res = await fetch("/api/plugplay/flows", {
         cache: "no-store",
@@ -370,6 +375,7 @@ function PlugPlayPageInner() {
       if (res.status === 304 || !res.ok) return;
       const body = await res.json();
       if (pendingRef.current || inflightRef.current) return;  // an edit started mid-request
+      if (at !== flowsGen.current) return;    // a change of ours landed meanwhile
       flowsEtag.current = res.headers.get("etag");
       setFlows(body.flows || []);
     } catch { /* offline or a blip — the next pass picks it up */ }
@@ -421,6 +427,7 @@ function PlugPlayPageInner() {
       // Anything changed while this save was in the air is still only local,
       // so lay it back over the server's copy instead of losing it.
       const later = pending.current && pending.current.id === job.id ? pending.current.data : null;
+      flowsGen.current += 1;
       setFlows((body.flows || []).map((f) => (later && f.id === job.id ? { ...f, ...later } : f)));
       setSaveState(pending.current ? "saving" : "saved");
     } catch (e) {
@@ -455,6 +462,7 @@ function PlugPlayPageInner() {
   }, [flush]);
 
   const patchFlow = useCallback((id, data, event) => {
+    flowsGen.current += 1;
     setFlows((list) => list.map((f) => (f.id === id ? { ...f, ...data } : f)));
     queueSave(id, data, event);
   }, [queueSave]);
@@ -561,7 +569,7 @@ function PlugPlayPageInner() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Unable to change the public link.");
-      if (Array.isArray(body.flows)) { setFlows(body.flows); flowsEtag.current = null; }
+      if (Array.isArray(body.flows)) { flowsGen.current += 1; setFlows(body.flows); flowsEtag.current = null; }
       return true;
     } catch (e) {
       setErr(e.message || "Unable to change the public link.");
@@ -980,6 +988,7 @@ function PlugPlayPageInner() {
       });
       if (!res.ok) throw new Error(await readError(res, "Unable to create the playbook."));
       const body = await res.json();
+      flowsGen.current += 1;
       setFlows(body.flows || []);
       setCurrentId(body.flow?.id || null);
       setPaletteDept(flowModal.depts[0]);
@@ -1004,6 +1013,7 @@ function PlugPlayPageInner() {
       });
       if (!res.ok) throw new Error(await readError(res, "That board could not be read."));
       const body = await res.json();
+      flowsGen.current += 1;
       setFlows(body.flows || []);
       setCurrentId(body.flow?.id || null);
       setFlowModal(null);
@@ -1030,6 +1040,7 @@ function PlugPlayPageInner() {
       });
       if (!res.ok) throw new Error(await readError(res, "Unable to make the template."));
       const body = await res.json();
+      flowsGen.current += 1;
       setFlows(body.flows || []);
       setFlowModal(null);
       setListTab("templates");
@@ -1069,6 +1080,11 @@ function PlugPlayPageInner() {
       });
       if (!res.ok) throw new Error(await readError(res, "Unable to delete the playbook."));
       const body = await res.json();
+      /* The list is now one shorter and the tag it was read under is stale, so
+         the next read starts fresh rather than on a 304. */
+      flowsGen.current += 1;
+      flowsEtag.current = null;
+      flowsGen.current += 1;
       setFlows(body.flows || []);
     } catch (e) { setErr(e.message || "Unable to delete the playbook."); }
   };
