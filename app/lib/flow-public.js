@@ -7,6 +7,7 @@ import { readMembersState } from "./member-store";
 import { readStatusesState } from "./status-store";
 import { bandRoute, laneName, rowsOf, scheduleItems, stagesOf } from "./work-calendar";
 import { itemsFromGraph } from "./flow-graph";
+import { placeCards } from "./guide-board";
 import { toolIcon } from "./tool-links";
 
 /* The board behind a public link.
@@ -91,6 +92,21 @@ export async function getPublicPlaybook(token, view) {
   };
 
   let n = 0;
+  /* A guide is a board: its cards travel with their places and their lines,
+     and the page draws the board rather than rows. */
+  const board = flow.type === "guide" ? {
+    cards: placeCards(flow.items, flow.lines || [])
+      .filter((x) => x.kind === "step")
+      .map((step) => ({
+        id: step.id, x: Number(step.x) || 0, y: Number(step.y) || 0,
+        title: step.title, desc: step.desc || "", decision: !!step.decision,
+        images: (step.images || []).map((img) => ({ url: img.url, caption: img.caption || "" })),
+        tools: (step.tools || []).length,
+        subtasks: (step.subtasks || []).length,
+      })),
+    lines: flow.lines || [],
+  } : null;
+
   const stages = stagesOf(drawn).map((stage) => {
     /* An imported band names each lane "<question> > <answer>": the question
        is shown once on the band, so each lane keeps only its answer. */
@@ -169,6 +185,7 @@ export async function getPublicPlaybook(token, view) {
     steps,
     done,
     stages,
+    ...(board ? { board } : {}),
     updatedAt: flow.updatedAt || 0,
   };
 }
