@@ -6,6 +6,7 @@ import { listDepartments } from "./department-store";
 import { readMembersState } from "./member-store";
 import { readStatusesState } from "./status-store";
 import { bandRoute, laneName, rowsOf, scheduleItems, stagesOf } from "./work-calendar";
+import { itemsFromGraph } from "./flow-graph";
 import { toolIcon } from "./tool-links";
 
 /* The board behind a public link.
@@ -78,14 +79,19 @@ export async function getPublicPlaybook(token, view) {
     } catch { /* a department without a library just shows no type */ }
   }));
 
-  const schedule = flow.hideDates ? {} : scheduleItems(flow);
+  /* A guide drawn as a flowchart is read from its lines, the same way the
+     board reads it, so the link shows what the board shows. */
+  const drawn = flow.type === "guide" && flow.lines?.length
+    ? { ...flow, items: itemsFromGraph(flow.items, flow.lines) }
+    : flow;
+  const schedule = flow.hideDates ? {} : scheduleItems(drawn);
   const person = (id) => {
     const m = personById[id];
     return m ? { i: m.i || "?", c: m.c || "#9A9CA6", name: m.name || "" } : null;
   };
 
   let n = 0;
-  const stages = stagesOf(flow).map((stage) => {
+  const stages = stagesOf(drawn).map((stage) => {
     /* An imported band names each lane "<question> > <answer>": the question
        is shown once on the band, so each lane keeps only its answer. */
     const asked = bandRoute(stage.lanes.map((ln) => ln.section?.label || ""));
