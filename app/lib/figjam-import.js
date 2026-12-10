@@ -221,6 +221,23 @@ export function boardToFlow(file, { nodeId = "", name = "" } = {}) {
     items.splice(i, 1);
   }
 
+  /* The board's own layout comes across: a card lands where it was drawn,
+     scaled so a FigJam sticky and a guide card are the same size, and moved
+     so the top left of the drawing sits at the origin. */
+  if (cards.length) {
+    const widths = cards.map((c) => box(c).width || 200).sort((a, b) => a - b);
+    const middle = widths[Math.floor(widths.length / 2)] || 200;
+    const scale = Math.max(0.2, Math.min(3, 260 / middle));
+    const left = Math.min(...cards.map((c) => box(c).x));
+    const top = Math.min(...cards.map((c) => box(c).y));
+    for (const [nodeId, card] of landed) {
+      const node = cards.find((c) => c.id === nodeId);
+      if (!node || !card) continue;
+      card.x = Math.round((box(node).x - left) * scale);
+      card.y = Math.round((box(node).y - top) * scale);
+    }
+  }
+
   /* Where every card ended up, now that the empty headings are gone. */
   const place = new Map();
   for (const [nodeId, card] of landed) {
