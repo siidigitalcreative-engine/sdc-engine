@@ -1,4 +1,5 @@
 import { FONT_STACK } from "./print-fonts";
+import { CARD_W, boardBounds, guessHeight, routeLine } from "./guide-board";
 
 /* The whole playbook board as one picture: the title, its details, and every
    stage. The plug library on the side is not part of the playbook, so it is
@@ -167,8 +168,118 @@ function stepHeight(step, width) {
   return h + SLACK;
 }
 
+
+/* A guide drawn as a board, which is what a guide is once its cards have been
+   placed and joined up. The geometry is the one the live board works from, so
+   the picture is the board rather than a retelling of it. */
+function buildBoardImage(payload) {
+  const flow = payload.flow || {};
+  const cards = (flow.board?.cards || []).map((card) => ({
+    ...card,
+    h: guessHeight({ title: card.title, desc: card.desc, images: card.images }),
+  }));
+  const sizes = Object.fromEntries(cards.map((c) => [c.id, c.h]));
+  const byId = new Map(cards.map((c) => [c.id, c]));
+  const least = {
+    x: cards.reduce((n, c) => Math.min(n, c.x), 0),
+    y: cards.reduce((n, c) => Math.min(n, c.y), 0),
+  };
+  const laid = cards.map((c) => ({ ...c, x: c.x - least.x, y: c.y - least.y }));
+  const spots = new Map(laid.map((c) => [c.id, c]));
+  const bounds = boardBounds(laid, sizes);
+
+  const PADDING = 40;
+  const header = 64 + (flow.desc ? 28 : 0);
+  const W = Math.max(W_MIN, bounds.width + PADDING * 2);
+  const H = header + bounds.height + PADDING * 2 + 24;
+
+  const bar = (key, left, top, width, height, colour) => (
+    <div key={key} style={{ position: "absolute", left, top, width, height, backgroundColor: colour, borderRadius: 1 }} />
+  );
+
+  const element = (
+    <div style={{
+      width: W, height: H, display: "flex", flexDirection: "column",
+      backgroundColor: C.page, fontFamily: FONT_STACK,
+      paddingLeft: PADDING, paddingRight: PADDING, paddingTop: PADDING, paddingBottom: PADDING,
+    }}>
+      <div style={{ display: "flex", fontSize: 30, fontWeight: 700, color: C.text, lineHeight: 1.25, flexShrink: 0 }}>
+        {flow.name || "Guide"}
+      </div>
+      <div style={{ display: "flex", fontSize: 13, color: C.muted, marginTop: 6, flexShrink: 0 }}>
+        {[
+          (flow.depts || []).map((d) => d.name).join(" · "),
+          `${cards.length} card${cards.length === 1 ? "" : "s"}`,
+          payload.stamp ? `as of ${payload.stamp}` : "",
+        ].filter(Boolean).join(" · ")}
+      </div>
+      {flow.desc ? (
+        <div style={{ display: "flex", fontSize: 13, color: C.text2, marginTop: 10, flexShrink: 0 }}>{flow.desc}</div>
+      ) : null}
+
+      <div style={{
+        display: "flex", position: "relative", marginTop: 24,
+        width: bounds.width, height: bounds.height, flexShrink: 0,
+      }}>
+        {/* the lines, under the cards */}
+        {(flow.board?.lines || []).map((line, li) => {
+          const from = spots.get(line.from);
+          const to = spots.get(line.to);
+          if (!from || !to) return null;
+          const route = routeLine(from, to, sizes);
+          return (
+            <div key={`l${li}`} style={{ display: "flex", position: "absolute", left: 0, top: 0, width: bounds.width, height: bounds.height }}>
+              {route.bars.map((b, i) => bar(`b${li}-${i}`, b.x, b.y, b.w, b.h, GUIDE.decision))}
+              <div style={{
+                position: "absolute", left: route.arrow.x - 7.7, top: route.arrow.y - 4.2, width: 9, height: 2,
+                backgroundColor: GUIDE.decision, transform: "rotate(45deg)",
+              }} />
+              <div style={{
+                position: "absolute", left: route.arrow.x - 1.3, top: route.arrow.y - 4.2, width: 9, height: 2,
+                backgroundColor: GUIDE.decision, transform: "rotate(-45deg)",
+              }} />
+            </div>
+          );
+        })}
+
+        {/* the cards */}
+        {laid.map((card) => (
+          <div key={card.id} style={{
+            position: "absolute", left: card.x, top: card.y, width: CARD_W, height: card.h,
+            display: "flex", flexDirection: "column", borderRadius: 16,
+            paddingLeft: 14, paddingRight: 14, paddingTop: 11, paddingBottom: 11,
+            backgroundColor: card.decision ? GUIDE.decisionCard : C.card,
+            border: `1px ${card.decision ? "dashed" : "solid"} ${card.decision ? GUIDE.decision : C.border}`,
+          }}>
+            <div style={{ display: "flex", flexShrink: 0 }}>
+              <div style={{
+                display: "flex", fontSize: 10, fontWeight: 700, borderRadius: 999,
+                paddingLeft: 8, paddingRight: 8, paddingTop: 2, paddingBottom: 2,
+                color: card.decision ? GUIDE.decision : C.text2,
+                backgroundColor: card.decision ? GUIDE.decisionSoft : C.chip,
+              }}>{card.decision ? "Decision" : "Step"}</div>
+            </div>
+            <div style={{ display: "flex", fontSize: 14, fontWeight: 600, color: C.text, marginTop: 7, lineHeight: 1.3 }}>
+              {clip(card.title || "Untitled", 14, (CARD_W - 28) * 2)}
+            </div>
+            {card.desc ? (
+              <div style={{ display: "flex", fontSize: 12, color: C.text2, marginTop: 4, lineHeight: 1.35 }}>
+                {clip(card.desc, 12, (CARD_W - 28) * 3)}
+              </div>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  return { element, width: W, height: H };
+}
+
 export function buildPlaybookImage(payload = {}) {
   const flow = payload.flow || {};
+  /* A guide whose cards have been placed is drawn as the board it is. */
+  if (flow.board?.cards?.length) return buildBoardImage(payload);
   const stages = Array.isArray(flow.stages) ? flow.stages : [];
 
   /* A guide is read by following the routes, not by counting down a list, so
