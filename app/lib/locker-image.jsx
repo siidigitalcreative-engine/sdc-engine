@@ -36,8 +36,36 @@ const drawnHeight = (item) => {
   return ratio ? Math.round(item.w / ratio) + NAME_ROW : item.h;
 };
 
+/* Who the board came from, drawn as the avatar and the name the app uses
+   everywhere else. Nothing is drawn when nobody is named. */
+const SENDER_H = 40;
+const senderWidth = (who) => (who ? 54 + String(who.name || "").length * 8 : 0);
+
+function senderBlock(who) {
+  if (!who?.name) return null;
+  return (
+    <div style={{
+      display: "flex", alignItems: "center", gap: 10, borderRadius: 999, flexShrink: 0,
+      padding: "6px 14px 6px 6px", background: C.card, border: `1px solid ${C.border}`,
+    }}>
+      <div style={{
+        display: "flex", alignItems: "center", justifyContent: "center",
+        width: 28, height: 28, borderRadius: 999,
+        background: who.c || "#7C6FF0", color: "#FFFFFF", fontSize: 12, fontWeight: 700,
+      }}>{who.i || (who.name[0] || "?").toUpperCase()}</div>
+      <div style={{ display: "flex", flexDirection: "column" }}>
+        <div style={{ display: "flex", fontSize: 10, fontWeight: 700, letterSpacing: 1, color: C.faint }}>SENT BY</div>
+        <div style={{ display: "flex", fontSize: 13, fontWeight: 600, color: C.text }}>{who.name}</div>
+      </div>
+    </div>
+  );
+}
+
 export function buildLockerImage(payload = {}) {
   const locker = payload.locker || {};
+  /* Who the board is from. The page works this out before it asks for the
+     picture, so an empty one here means nobody is to be named. */
+  const who = payload.sentBy || null;
   const items = (Array.isArray(locker.items) ? locker.items : []).filter((i) => i && i.w && i.h);
 
   // the board's own extent, so the PNG is cropped to the work and not the canvas
@@ -55,7 +83,7 @@ export function buildLockerImage(payload = {}) {
   /* The picture hugs the board, so the gap on the right matches the left.
      The only reason it widens is a heading that would not otherwise fit. */
   const headingW = Math.max(
-    String(locker.name || "Locker").length * 14,
+    String(locker.name || "Locker").length * 14 + senderWidth(who) + 24,
     String(locker.brand || "").length * 9,
     200
   );
@@ -66,7 +94,10 @@ export function buildLockerImage(payload = {}) {
   /* The heading's real height, so the gap under it matches the one above it
      and the board is never squeezed. Lines are counted at their own size. */
   const channelRow = Array.isArray(locker.channels) && locker.channels.length ? 22 + 8 : 0;
-  const headH = (locker.brand ? 17 + 4 : 0) + 34 + 4 + 17 + channelRow;
+  const titleH = (locker.brand ? 17 + 4 : 0) + 34 + 4 + 17;
+  /* The name beside the heading cannot make the heading shorter, and on a
+     board with no brand and no channels it is the taller of the two. */
+  const headH = Math.max(titleH, who ? SENDER_H : 0) + channelRow;
   const height = Math.round(boardH * scale) + PAD * 3 + headH;
 
   const element = (
@@ -74,8 +105,9 @@ export function buildLockerImage(payload = {}) {
       width, height, display: "flex", flexDirection: "column",
       background: C.page, color: C.text, fontFamily: "Inter, InterExt",
     }}>
-      {/* the heading */}
-      <div style={{ display: "flex", flexDirection: "column", padding: `${PAD}px ${PAD}px 0` }}>
+      {/* the heading, with who sent it on the right */}
+      <div style={{ display: "flex", alignItems: "flex-start", padding: `${PAD}px ${PAD}px 0` }}>
+      <div style={{ display: "flex", flexDirection: "column", flexGrow: 1 }}>
         {locker.brand ? (
           <div style={{ display: "flex", fontSize: 14, fontWeight: 700, letterSpacing: 1.6, color: C.muted, textTransform: "uppercase" }}>
             {locker.brand}
@@ -101,6 +133,8 @@ export function buildLockerImage(payload = {}) {
             ))}
           </div>
         ) : null}
+      </div>
+        {senderBlock(who)}
       </div>
 
       {/* the board */}
