@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CARD_MIN_H, CARD_W, GRID, boardBounds, cardHeight, routeLine } from "./lib/guide-board";
+import {
+  ARROW_H, ARROW_W, CARD_MIN_H, CARD_W, GRID, arrowHead, boardBounds, cardHeight, routeLine,
+} from "./lib/guide-board";
 import { BRANCH_COLOR } from "./BranchConnector";
 
 /* A guide drawn as a board.
@@ -451,13 +453,11 @@ export default function GuideBoard({
                     }} />
                   );
                 })}
-                <span aria-hidden="true" style={{
-                  position: "absolute", left: route.arrow.x - 7.7, top: route.arrow.y - 4.2, width: 9, height: 2,
-                  background: colour, transform: "rotate(45deg)",
-                }} />
-                <span aria-hidden="true" style={{
-                  position: "absolute", left: route.arrow.x - 1.3, top: route.arrow.y - 4.2, width: 9, height: 2,
-                  background: colour, transform: "rotate(-45deg)",
+                {/* one solid head, its tip on the card's edge */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={arrowHead(colour)} alt="" draggable={false} style={{
+                  position: "absolute", left: route.arrow.x - ARROW_W / 2, top: route.arrow.y - ARROW_H,
+                  width: ARROW_W, height: ARROW_H, pointerEvents: "none",
                 }} />
               </div>
             );
