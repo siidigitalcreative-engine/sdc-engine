@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Hand, MousePointer2 } from "lucide-react";
 import {
   ARROW_H, ARROW_W, CARD_MIN_H, CARD_W, GRID, boardBounds, cardHeight, routeLine,
 } from "./lib/guide-board";
@@ -61,6 +62,13 @@ export default function GuideBoard({
   const [picked, setPicked] = useState({ cards: [], lines: [] });
   const [undoable, setUndoable] = useState(0);    // a delete that can still be taken back
   const [naming, setNaming] = useState(null);     // the route being named: { from, to, text }
+  /* The hand: with it up, dragging anywhere pushes the whole board about
+     rather than moving a card or gathering a box. Space does the same while
+     it is held, and a board that cannot be changed is always in hand. */
+  const [hand, setHand] = useState(false);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [grabbing, setGrabbing] = useState(false);
+  const pushing = hand || spaceHeld || !editable;
 
   /* How tall each card actually turned out, measured from the card on the
      screen rather than reckoned from what it holds. A title that wraps onto
@@ -244,7 +252,7 @@ export default function GuideBoard({
     const up = (event) => {
       const g = gesture.current;
       gesture.current = null;
-      if (!g || g.kind === "pan") return;
+      if (!g || g.kind === "pan") { setGrabbing(false); return; }
       if (g.kind === "box") { setBox(null); return; }
       if (g.kind === "move") {
         setMoving(null);
@@ -282,9 +290,16 @@ export default function GuideBoard({
       return el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
     };
     const keys = (event) => {
-      if (event.key === " ") held.current.space = true;
+      if (event.key === " ") { held.current.space = true; setSpaceHeld(true); }
       if (event.key === "Escape") { letGo(); setNaming(null); setPicked({ cards: [], lines: [] }); return; }
       if (!latest.current.editable || typing()) return;
+      /* H puts the hand up and V takes it down, the way every board of this
+         kind works. */
+      if (!event.metaKey && !event.ctrlKey && !event.altKey) {
+        const pressed = event.key.toLowerCase();
+        if (pressed === "h") { setHand(true); return; }
+        if (pressed === "v") { setHand(false); return; }
+      }
       if (event.key === "Backspace" || event.key === "Delete") {
         const now = latest.current.picked;
         if (!now.cards.length && !now.lines.length) return;
@@ -297,7 +312,7 @@ export default function GuideBoard({
         setPicked({ cards: latest.current.steps.map((s) => s.id), lines: latest.current.lines.map(({ from, to }) => ({ from, to })) });
       }
     };
-    const lift = (event) => { if (event.key === " ") held.current.space = false; };
+    const lift = (event) => { if (event.key === " ") { held.current.space = false; setSpaceHeld(false); } };
 
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -397,16 +412,20 @@ export default function GuideBoard({
         height, minHeight: 440, border: "1px solid var(--border)", background: "var(--col)",
         userSelect: "none", WebkitUserSelect: "none",
       }}>
-      <div ref={frame} className="absolute inset-0" style={{ touchAction: "none" }}
+      <div ref={frame} className="absolute inset-0"
+        style={{ touchAction: "none", cursor: pushing ? (grabbing ? "grabbing" : "grab") : "default" }}
         onWheel={onWheel}
         onPointerDown={(event) => {
-          if (event.target.closest("[data-card]")) return;
+          /* With the hand up, a press anywhere pushes the board, cards
+             included. Otherwise a press on a card belongs to the card. */
+          if (!pushing && event.target.closest("[data-card]")) return;
           if (armed.current) { letGo(); return; }
           if (event.target.closest("[data-ui]")) return;
-          /* Space held, or the middle button, pushes the board about. Plain
-             dragging gathers up whatever the box touches. */
-          if (held.current.space || event.button === 1 || !editable) {
+          /* The hand, space held, or the middle button pushes the board
+             about. Plain dragging gathers up whatever the box touches. */
+          if (pushing || event.button === 1) {
             touched.current = true;
+            setGrabbing(true);
             gesture.current = { kind: "pan", sx: event.clientX, sy: event.clientY, vx: view.x, vy: view.y };
             return;
           }
@@ -440,10 +459,10 @@ export default function GuideBoard({
                   const padY = editable && !upright ? 3 : 0;
                   return (
                   <span key={i}
-                    title={editable ? "Click to pick this route, double-click to name it" : undefined}
-                    onDoubleClick={() => editable && setNaming({ from: line.from, to: line.to, text: line.label || "" })}
+                    title={editable && !pushing ? "Click to pick this route, double-click to name it" : undefined}
+                    onDoubleClick={() => editable && !pushing && setNaming({ from: line.from, to: line.to, text: line.label || "" })}
                     onPointerDown={(event) => {
-                    if (!editable) return;
+                    if (!editable || pushing) return;
                     event.stopPropagation();
                     setPicked((was) => (event.shiftKey
                       ? { ...was, lines: chosenLines.has(key(line)) ? was.lines.filter((l) => key(l) !== key(line)) : [...was.lines, { from: line.from, to: line.to }] }
@@ -520,11 +539,13 @@ export default function GuideBoard({
               style={{
                 position: "absolute", left: Number(step.x) || 0, top: Number(step.y) || 0,
                 width: CARD_W, minHeight: CARD_MIN_H,
-                cursor: editable ? "grab" : "default",
+                cursor: pushing ? (grabbing ? "grabbing" : "grab") : (editable ? "grab" : "default"),
                 zIndex: moving?.ids.includes(step.id) ? 3 : 1,
               }}
               onPointerDown={(event) => {
-                if (!editable || event.button !== 0) return;
+                /* With the hand up the press belongs to the board, so this
+                   lets it through rather than moving the card. */
+                if (pushing || !editable || event.button !== 0) return;
                 if (event.target.closest("button,a,input,textarea,select,[data-handle]")) return;
                 event.preventDefault();
                 if (armed.current) { event.stopPropagation(); finish(step.id); return; }
@@ -571,6 +592,7 @@ export default function GuideBoard({
                     <span key={side.name} data-handle={side.name} className="tp-handle"
                       title="Drag onto another card, or click it then click that card"
                       onPointerDown={(event) => {
+                        if (pushing) return;      // the hand moves the board instead
                         event.stopPropagation();
                         event.preventDefault();
                         if (armed.current) { finish(step.id); return; }
@@ -667,6 +689,26 @@ export default function GuideBoard({
 
       <div data-ui="tools" className="absolute left-3 bottom-3 flex items-center gap-1 rounded-xl px-1.5 py-1"
         style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
+        {/* the hand: drag anywhere to push the whole board about */}
+        {editable && (
+          <>
+            <button onClick={() => setHand(false)} title="Pick things (V)" aria-label="Pick things"
+              aria-pressed={!hand} className="tp-ib h-7 w-7 rounded-lg flex items-center justify-center"
+              style={hand
+                ? { color: "var(--text-2)" }
+                : { color: BRANCH_COLOR, background: "rgba(224,169,60,.16)" }}>
+              <MousePointer2 size={14} />
+            </button>
+            <button onClick={() => setHand(true)} title="Move the board (H), or hold space" aria-label="Move the board"
+              aria-pressed={hand} className="tp-ib h-7 w-7 rounded-lg flex items-center justify-center"
+              style={hand
+                ? { color: BRANCH_COLOR, background: "rgba(224,169,60,.16)" }
+                : { color: "var(--text-2)" }}>
+              <Hand size={14} />
+            </button>
+            <span aria-hidden="true" className="mx-0.5" style={{ width: 1, height: 18, background: "var(--border)" }} />
+          </>
+        )}
         <button onClick={() => zoomBy(1 / 1.2)} className="tp-ib h-7 w-7 rounded-lg text-sm" style={{ color: "var(--text-2)" }}>−</button>
         <span className="text-[11px] tabular-nums px-1" style={{ color: "var(--muted)" }}>{Math.round(view.z * 100)}%</span>
         <button onClick={() => zoomBy(1.2)} className="tp-ib h-7 w-7 rounded-lg text-sm" style={{ color: "var(--text-2)" }}>+</button>
@@ -676,7 +718,9 @@ export default function GuideBoard({
       {editable && !count && !arming && (
         <p data-ui="hint" className="absolute right-3 bottom-3 text-[11px] px-2 py-1 rounded-lg"
           style={{ background: "var(--card)", border: "1px solid var(--border)", color: "var(--muted)" }}>
-          Drag a dot onto another card to connect · double-click a line to name it · drag the board to gather · backspace deletes · space-drag to pan
+          {hand
+            ? "Drag anywhere to move the board · V, or the arrow button, to pick things again"
+            : "Drag a dot onto another card to connect · double-click a line to name it · drag the board to gather · backspace deletes · H or space to move the board"}
         </p>
       )}
     </div>
