@@ -6,8 +6,9 @@ import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } fr
 import {
   Plus, X, Search, Trash2, Pencil, GripVertical, ChevronDown, ChevronRight, ChevronLeft,
   Link2, Clock, Check, AlertCircle, Puzzle, Play, Pause, Square, Archive, RotateCcw,
-  BookOpen, Minus, Settings, Lock, Unlock, Users, Image as ImageIcon, Send, Split } from "lucide-react";
+  BookOpen, Minus, Settings, Lock, Unlock, Users, Image as ImageIcon, Send, Split, Unlink } from "lucide-react";
 import { bandRoute, laneName, rowsOf, scheduleItems, stagesOf, upcomingHolidays } from "../lib/work-calendar";
+import { itemsFromGraph, linksFromItems, livingLinks } from "../lib/flow-graph";
 import { normalizeTools, toolIcon, toolNameFrom, withScheme } from "../lib/tool-links";
 import { upload as uploadToBlob } from "@vercel/blob/client";
 import { useLarkSend } from "../LarkSend";
@@ -456,7 +457,57 @@ function PlugPlayPageInner() {
   const setItems = useCallback((updater, event) => {
     if (!flow) return;
     const next = typeof updater === "function" ? updater(flow.items) : updater;
-    patchFlow(flow.id, { items: next }, event);
+    /* A line whose card has gone is no line at all. */
+    const lines = flow.lines?.length ? livingLinks(flow.lines, next) : null;
+    patchFlow(flow.id, { items: next, ...(lines ? { lines } : {}) }, event);
+  }, [flow, patchFlow]);
+
+  /* A guide can be drawn as a flowchart: any card pointing at any card, with
+     the rows and columns worked out from those lines. Until the first line is
+     drawn by hand it is read in the order its cards are in, exactly as before,
+     so nothing changes for a playbook or for a guide nobody has wired up. */
+  const wired = !!flow && flow.type === "guide" && !!flow.lines?.length;
+  const drawn = useMemo(() => (wired
+    ? { ...flow, items: itemsFromGraph(flow.items, flow.lines) }
+    : flow), [flow, wired]);
+
+  /* Drawing the first line turns the guide into a flowchart: the shape it has
+     now becomes lines, so nothing moves, and the headings it was carrying go,
+     since from here on they are worked out from the cards. */
+  const connect = useCallback((from, to, event) => {
+    if (!flow || !from || !to || from === to) return;
+    const had = flow.lines?.length ? flow.lines : linksFromItems(flow.items);
+    if (had.some((l) => l.from === from && l.to === to)) return;
+    const items = flow.lines?.length ? flow.items : flow.items.filter((x) => x.kind !== "section");
+    patchFlow(flow.id, {
+      items: items.map((x) => (x.id === from ? { ...x, decision: true } : x)),
+      lines: livingLinks([...had, { from, to }], items),
+    }, event);
+  }, [flow, patchFlow]);
+
+  /* Takes a card off whatever points at it. The card is still there, as a
+     card nothing leads to, ready to be dropped onto another one. */
+  const unhook = useCallback((to) => {
+    if (!flow?.lines?.length) return;
+    const lines = flow.lines.filter((l) => l.to !== to);
+    const kept = new Set(lines.map((l) => l.from));
+    patchFlow(flow.id, {
+      lines,
+      items: flow.items.map((x) => (x.kind === "step" && x.decision && !kept.has(x.id) ? { ...x, decision: false } : x)),
+    }, { verb: "unhooked", subject: flow.items.find((x) => x.id === to)?.title || "", kind: "edit" });
+  }, [flow, patchFlow]);
+
+  /* Which cards something points at, so a card can offer to come off it. */
+  const hooked = useMemo(() => new Set((flow?.lines || []).map((l) => l.to)), [flow]);
+
+  const disconnect = useCallback((from, to) => {
+    if (!flow?.lines?.length) return;
+    const lines = flow.lines.filter((l) => !(l.from === from && l.to === to));
+    const leads = lines.filter((l) => l.from === from).length;
+    patchFlow(flow.id, {
+      lines,
+      ...(leads > 1 ? {} : { items: flow.items.map((x) => (x.id === from && leads < 2 ? { ...x, decision: false } : x)) }),
+    }, { verb: "took a line out of", subject: flow.items.find((x) => x.id === from)?.title || "", kind: "edit" });
   }, [flow, patchFlow]);
 
   /* ---------------------------- public link ------------------------------- */
@@ -575,18 +626,6 @@ function PlugPlayPageInner() {
   const insertItem = (item, index, event) =>
     setItems((list) => { const next = [...list]; next.splice(index == null ? next.length : index, 0, item); return next; }, event);
 
-  /* Where the band a card sits in ends, so whatever a split adds lands after
-     the whole band rather than inside the column the card is in. */
-  const stageEndIndex = (list, index) => {
-    const stages = stagesOf({ items: list });
-    const holds = (stage) => stage.lanes.some((lane) =>
-      lane.index === index || lane.steps.some((s) => s.index === index));
-    const stage = stages.find(holds);
-    if (!stage) return index;
-    return stage.lanes.reduce((last, lane) =>
-      Math.max(last, lane.index, ...lane.steps.map((s) => s.index)), index);
-  };
-
   const blankRoute = (question, name, alongside) => ([
     {
       kind: "section", id: newId("sec"), label: `${question} > ${name}`.slice(0, 80),
@@ -595,100 +634,57 @@ function PlugPlayPageInner() {
     { ...blankStep(meta?.activeDept), title: name },
   ]);
 
-  /* A card becomes a route out of another: a column of its own in the band
-     under that card, opening the band if it is not there yet. The same piece
-     serves the split button and a card dropped onto a card. */
-  const placeRoute = (list, target, card, removeId) => {
-    let rest = [...list];
-    if (removeId) {
-      /* A column the card leaves behind empty goes with it, so no stray
-         heading is left standing in the band. */
-      const lanes = stagesOf({ items: list }).flatMap((stage) => stage.lanes);
-      const lane = lanes.find((l) => l.steps.some((x) => x.item.id === removeId));
-      const drops = new Set([removeId]);
-      if (lane?.section && lane.steps.length === 1) drops.add(lane.section.id);
-      rest = list.filter((x) => !drops.has(x.id));
-      /* If the card held the front of a row, the card beside it takes over,
-         otherwise the rest of that row would slide up into the row above. */
-      const was = list.findIndex((x) => x.id === removeId);
-      if (was >= 0 && !list[was].beside) {
-        const after = list[was + 1];
-        if (after?.kind === "step" && after.beside) {
-          rest = rest.map((x) => (x.id === after.id ? { ...x, beside: false } : x));
-        }
-      }
-      /* If the heading that went was the one holding a band open, the column
-         after it takes its place rather than joining the band above. */
-      if (lane?.section && drops.has(lane.section.id) && !lane.section.alongside) {
-        const from = list.findIndex((x) => x.id === lane.section.id);
-        const follower = list.slice(from + 1).find((x) => !drops.has(x.id));
-        if (follower?.kind === "section" && follower.alongside) {
-          rest = rest.map((x) => (x.id === follower.id ? { ...x, alongside: false } : x));
-        }
-      }
-    }
-    const at = rest.findIndex((x) => x.id === target.id);
-    if (at < 0) return list;
-    const question = String(target.title || "").trim() || "This card";
-    const stages = stagesOf({ items: rest });
-    const endOf = (stage) => stage.lanes.reduce((last, lane) =>
-      Math.max(last, lane.index, ...lane.steps.map((x) => x.index)), 0);
-    const si = stages.findIndex((stage) => stage.lanes.some((lane) =>
-      lane.index === at || lane.steps.some((x) => x.index === at)));
-    if (si < 0) return list;
-    /* The band under this card, if it already has one: every column in it is
-       named for this card, which is what makes it this card's band. */
-    const below = stages[si + 1];
-    const already = !!below && below.lanes.length > 0
-      && below.lanes.every((lane) => String(lane.section?.label || "").startsWith(`${question} > `));
-    const name = String(card.title || "").trim() || "Route";
-    const section = {
-      kind: "section", id: newId("sec"), label: `${question} > ${name}`.slice(0, 80),
-      dept: card.dept || meta?.activeDept || "", ...(already ? { alongside: true } : {}),
-    };
-    const next = rest.map((x) => (x.id === target.id ? { ...x, decision: true } : x));
-    const placed = { ...card };
-    delete placed.beside;                 // a route is a column, not a card in a row
-    next.splice((already ? endOf(below) : endOf(stages[si])) + 1, 0, section, placed);
-    return next;
-  };
+  /* A new card already connected to another, in one go, so the guide never
+     shows a card that belongs nowhere. */
+  const routeNewCard = useCallback((targetId, card, event) => {
+    if (!flow) return;
+    const had = flow.lines?.length ? flow.lines : linksFromItems(flow.items);
+    const base = flow.lines?.length ? flow.items : flow.items.filter((x) => x.kind !== "section");
+    const items = [...base.map((x) => (x.id === targetId ? { ...x, decision: true } : x)), card];
+    patchFlow(flow.id, { items, lines: livingLinks([...had, { from: targetId, to: card.id }], items) }, event);
+  }, [flow, patchFlow]);
 
-  /* Dropped onto a card rather than between cards: whatever was dragged
-     becomes a route out of that card. */
+  /* Dropped onto a card rather than between cards: a line is drawn from that
+     card to whatever was dragged, and the guide redraws itself around it. */
   const dropRoute = (target) => {
     const d = drag;
     setDrag(null); setDropAt(null); setBesideAt(null); setRouteAt(null);
-    if (!d || !target) return;
+    if (!d || !target || flow?.type !== "guide") return;
     if (d.kind === "plug") {
       const tpl = libs[d.dept]?.templates.find((t) => t.id === d.id);
       if (!tpl) return;
-      setItems((list) => placeRoute(list, target, stepFromPlug(tpl, d.dept), null),
+      routeNewCard(target.id, stepFromPlug(tpl, d.dept),
         { verb: "plugged in as a route of", subject: target.title, kind: "plug" });
       return;
     }
     if (d.kind === "blank") {
-      setItems((list) => placeRoute(list, target, { ...blankStep(d.dept), title: "Route" }, null),
+      routeNewCard(target.id, { ...blankStep(d.dept), title: "New card" },
         { verb: "added a route out of", subject: target.title, kind: "edit" });
       return;
     }
     if (d.kind !== "item" || d.id === target.id) return;
     const moving = flow?.items.find((x) => x.id === d.id);
     if (!moving || moving.kind !== "step") return;
-    setItems((list) => placeRoute(list, target, moving, moving.id),
-      { verb: "made a route out of", subject: target.title, kind: "edit" });
+    connect(target.id, moving.id,
+      { verb: "drew a line from", subject: target.title, kind: "edit" });
   };
 
-  /* A card splits into routes: a band of its own, below the band this card is
-     in, so a route inside a route inside a route keeps working. */
-  const addRoutes = (item) => setItems((list) => {
-    const at = list.findIndex((x) => x.id === item.id);
-    if (at < 0) return list;
-    const question = String(item.title || "").trim() || "This card";
-    const next = list.map((x) => (x.id === item.id ? { ...x, decision: true } : x));
-    next.splice(stageEndIndex(list, at) + 1, 0,
-      ...blankRoute(question, "Route 1", false), ...blankRoute(question, "Route 2", true));
-    return next;
-  }, { verb: "added routes from", subject: item.title, kind: "edit" });
+  /* A card splits into routes: two new cards, each with a line from this one,
+     which is the same thing as drawing them by hand. */
+  const addRoutes = (item) => {
+    if (!flow) return;
+    const had = flow.lines?.length ? flow.lines : linksFromItems(flow.items);
+    const base = flow.lines?.length ? flow.items : flow.items.filter((x) => x.kind !== "section");
+    const made = [
+      { ...blankStep(meta?.activeDept), title: "Route 1" },
+      { ...blankStep(meta?.activeDept), title: "Route 2" },
+    ];
+    const items = [...base.map((x) => (x.id === item.id ? { ...x, decision: true } : x)), ...made];
+    patchFlow(flow.id, {
+      items,
+      lines: livingLinks([...had, ...made.map((card) => ({ from: item.id, to: card.id }))], items),
+    }, { verb: "added routes from", subject: item.title, kind: "edit" });
+  };
 
   /* One more column in a band that already has some. */
   const addRouteLane = (stage) => setItems((list) => {
@@ -1064,7 +1060,8 @@ function PlugPlayPageInner() {
      unlocked, comes out as the same closed strip it is on the board. */
   const imagePayload = (mode = "all") => {
     if (!flow) return null;
-    const sched = scheduleItems(flow);
+    const flow_ = drawn;                  // a wired guide, read from its lines
+    const sched = scheduleItems(flow_);
     const person = (id) => peopleById[id];
     /* A step written straight onto the board can be left without a description
        of its own, but the plug it came from usually has one. Fall back to it so
@@ -1090,7 +1087,7 @@ function PlugPlayPageInner() {
         hideDates: !!flow.hideDates,
         stages: (() => {
           let n = 0;   // numbered through the playbook, the same way the board does
-          return stagesOf(flow).map((stage) => {
+          return stagesOf(flow_).map((stage) => {
           /* The question an imported band came out of travels with the stage,
              so the picture names it the same way the board does. */
           const asked = bandRoute(stage.lanes.map((ln) => ln.section?.label || ""));
@@ -1232,9 +1229,9 @@ function PlugPlayPageInner() {
               countOfType, shownPlugs, plugSet, plugAdd, plugDelete, typeAdd, typeRename, typeDelete }} />
           )}
           {view === "flow" && flow && (
-            <FlowCanvas {...{ flow, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
+            <FlowCanvas {...{ flow: drawn, wired, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
               drag, setDrag, dropAt, dropStyle, besideAt, setBesideAt, dropBeside, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
-              routeAt, setRouteAt, dropRoute, addRoutes, addRouteLane,
+              routeAt, setRouteAt, dropRoute, addRoutes, addRouteLane, disconnect, unhook, hooked,
               setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
               toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta,
               collapsed, toggleCollapsed, setPinModal, setAccessModal, sectionBusy }} />
@@ -1771,7 +1768,7 @@ function PlugsPage({ meta, tplDept, setTplDept, lib, tplFilter, setTplFilter, ty
 
 function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById, libs, doneStatus, expanded, setExpanded,
   drag, setDrag, dropAt, dropStyle, besideAt, setBesideAt, dropBeside, statusMenu, setStatusMenu, subPicker, setSubPicker, subDraft, setSubDraft,
-  routeAt, setRouteAt, dropRoute, addRoutes, addRouteLane,
+  routeAt, setRouteAt, dropRoute, addRoutes, addRouteLane, wired, disconnect, unhook, hooked,
   setStatus, duplicateStep, askRemove, setStepModal, setSectionModal, toggleSub, addSub,
   toggleSubAssignee, renameSub, moveSub, subDrag, setSubDrag, blankStep, meta,
   collapsed, toggleCollapsed, setPinModal, setAccessModal, sectionBusy }) {
@@ -1783,6 +1780,9 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
   }).join(" · ");
 
   const zone = (i, idleHeight = ROW_GAP) => {
+    /* A wired guide has no places between cards to drop into: where a card
+       goes is decided by the lines, so the only target is another card. */
+    if (wired) return <div key={`z${i}`} style={{ height: idleHeight }} />;
     const on = dropAt === i;
     const style = dropStyle();
     return (
@@ -2074,6 +2074,11 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                       it already sits. */}
                   <button onClick={() => addRoutes(item)} title="Split into routes"
                     className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg" style={{ color: "#E0A93C" }}><Split size={14} /></button>
+                  {/* Comes off whatever points at it, without being deleted. */}
+                  {wired && hooked?.has(item.id) && (
+                    <button onClick={() => unhook(item.id)} title="Take this card off the line into it"
+                      className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg" style={{ color: "var(--text-2)" }}><Unlink size={14} /></button>
+                  )}
                   <button onClick={() => setStepModal({ mode: "edit", step: JSON.parse(JSON.stringify(item)) })} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg" style={{ color: "var(--text-2)" }}><Pencil size={14} /></button>
                   <button onClick={() => askRemove(item)} className="tp-ib h-7 w-7 flex items-center justify-center rounded-lg" style={{ color: "#E5536E" }}><Trash2 size={14} /></button>
                 </span>
@@ -2396,7 +2401,7 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                 {/* A route's heading would cut the connector, so it waits above
                     the column until the column is pointed at, and brings its
                     controls with it. */}
-                {routes && lane.section && (
+                {routes && !wired && lane.section && (
                   <div className="tp-lanehead rounded-xl px-2" style={{ background: "var(--card)", border: "1px solid var(--border)" }}>
                     {sectionRow(lane.section, lane.index, stage.lanes.length,
                       laneName(lane.section.label, asked), () => addRouteLane(stage))}
@@ -2404,7 +2409,9 @@ function FlowCanvas({ flow, schedule, statuses, statusById, deptById, peopleById
                 )}
                 <div style={{ position: "relative" }}>
                   {railThrough}
-                  {lane.section && !routes && sectionRow(lane.section, lane.index, stage.lanes.length, laneName(lane.section.label, asked))}
+                  {lane.section && !routes && (wired
+                    ? (<p className="text-[13px] font-semibold pt-4 pb-3" style={{ color: "var(--text-2)" }}>{lane.section.label}</p>)
+                    : sectionRow(lane.section, lane.index, stage.lanes.length, laneName(lane.section.label, asked)))}
                 </div>
                 {away ? (
                   <div style={{ position: "relative" }}>
