@@ -1,5 +1,5 @@
 import { FONT_STACK } from "./print-fonts";
-import { CARD_W, boardBounds, guessHeight, routeLine } from "./guide-board";
+import { CARD_W, PIC_W, boardBounds, cardLines, guessHeight, pictureHeight, routeLine } from "./guide-board";
 
 /* The whole playbook board as one picture: the title, its details, and every
    stage. The plug library on the side is not part of the playbook, so it is
@@ -174,10 +174,22 @@ function stepHeight(step, width) {
    the picture is the board rather than a retelling of it. */
 function buildBoardImage(payload) {
   const flow = payload.flow || {};
-  const cards = (flow.board?.cards || []).map((card) => ({
-    ...card,
-    h: guessHeight({ title: card.title, desc: card.desc, images: card.images }),
-  }));
+  const cards = (flow.board?.cards || []).map((card) => {
+    /* The first picture, drawn the width the card has inside it and as tall as
+       its own proportions make it: the same picture, at the same size, as the
+       card on the board. One that could not be read is left out rather than
+       leaving a hole. */
+    const first = (card.images || [])[0];
+    const pic = first?.src ? { src: first.src, h: pictureHeight(card) } : null;
+    return {
+      ...card,
+      pic,
+      h: guessHeight({
+        title: card.title, desc: card.desc, tools: card.tools, subtasks: card.subtasks,
+        images: pic ? card.images : [],
+      }),
+    };
+  });
   const sizes = Object.fromEntries(cards.map((c) => [c.id, c.h]));
   const byId = new Map(cards.map((c) => [c.id, c]));
   const least = {
@@ -260,12 +272,16 @@ function buildBoardImage(payload) {
               }}>{card.decision ? "Decision" : "Step"}</div>
             </div>
             <div style={{ display: "flex", fontSize: 14, fontWeight: 600, color: C.text, marginTop: 7, lineHeight: 1.3 }}>
-              {clip(card.title || "Untitled", 14, (CARD_W - 28) * 2)}
+              {clip(card.title || "Untitled", 14, (CARD_W - 28) * cardLines(card).title)}
             </div>
             {card.desc ? (
               <div style={{ display: "flex", fontSize: 12, color: C.text2, marginTop: 4, lineHeight: 1.35 }}>
-                {clip(card.desc, 12, (CARD_W - 28) * 3)}
+                {clip(card.desc, 12, (CARD_W - 28) * 2)}
               </div>
+            ) : null}
+            {card.pic?.src ? (
+              <img src={card.pic.src} width={PIC_W} height={card.pic.h}
+                style={{ width: PIC_W, height: card.pic.h, marginTop: 8, borderRadius: 10, objectFit: "contain" }} />
             ) : null}
           </div>
         ))}
