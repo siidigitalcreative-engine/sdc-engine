@@ -214,6 +214,17 @@ export function buildPlaybookImage(payload = {}) {
     const fanned = lanes.length > 1;
     const width = laneWidth(lanes.length);
     const routeBand = fanned && guide;     // the routes out of one question
+    /* The band below is reached by a line out of this stage, and out of one
+       column of it in particular: the one whose last card is the question the
+       band is named after. */
+    const below = stages[stageIndex + 1];
+    const feedsRoutes = guide && (below?.lanes?.length || 0) > 1;
+    const askedBelow = feedsRoutes ? String(below.routeFrom || "").trim() : "";
+    const tailLane = !askedBelow ? -1 : lanes.findIndex((lane) => {
+      const rows = lane.rows || [];
+      const last = rows[rows.length - 1] || [];
+      return String(last[last.length - 1]?.title || "").trim() === askedBelow;
+    });
     const laneLayouts = lanes.map((lane, laneIndex) => {
       const labelHeight = lane.label && !routeBand ? 30 : 0;
       if (lane.folded) {
@@ -231,16 +242,24 @@ export function buildPlaybookImage(payload = {}) {
         const nextRow = lane.rows?.[rowIndex + 1];
         const isDecisionBranch = row.length === 1 && !!row[0]?.decision && nextRow?.length > 1;
         /* The same gap down the page as across it, so a card sits the same
-           distance from the one below it as from the one beside it. */
-        const gapAfter = isDecisionBranch ? BRANCH_H : ROW_GAP;
+           distance from the one below it as from the one beside it. The last
+           card above a band of routes is the exception: the line out of it
+           starts there, so nothing is left between them. */
+        const last = rowIndex === (lane.rows?.length || 1) - 1;
+        const gapAfter = isDecisionBranch ? BRANCH_H : (feedsRoutes && last ? 0 : ROW_GAP);
         const rowHeight = cardHeight + gapAfter;
         const layout = { row, rowIndex, y, cardWidth, cardHeight, rowHeight, gapAfter };
         y += rowHeight;
         return layout;
       });
-      return { lane, laneIndex, labelHeight, folded: false, rows, height: y };
+      return { lane, laneIndex, labelHeight, folded: false, rows, height: y, tail: 0 };
     });
     const tallest = laneLayouts.reduce((tall, lane) => Math.max(tall, lane.height), 0);
+    /* The column the band below comes out of carries the line down from its
+       last card to the foot of the band, so nothing is left unjoined. */
+    if (tailLane >= 0 && laneLayouts[tailLane]) {
+      laneLayouts[tailLane].tail = Math.max(0, tallest - laneLayouts[tailLane].height);
+    }
     /* A band of routes carries the question's connector above it and no box
        around it, so it is reckoned without the box's padding. */
     const pad = bandPad(fanned);
@@ -663,6 +682,13 @@ export function buildPlaybookImage(payload = {}) {
             </div>
           );
         })}
+        {/* The line out of this column's last card, carried down to the foot
+            of the band where the connector picks it up. */}
+        {laneLayout.tail > 0 ? (
+          <div style={{ display: "flex", justifyContent: "center", width: width + RAIL_W, height: laneLayout.tail }}>
+            <div style={{ display: "flex", width: 2, height: laneLayout.tail, backgroundColor: GUIDE.decision }} />
+          </div>
+        ) : null}
       </div>
     );
   };
